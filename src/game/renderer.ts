@@ -75,6 +75,7 @@ export interface RenderState {
   heroPoseT: number;
   heroFatigued: boolean;
   heroSlipLean?: 'left' | 'right' | 'duck' | null;
+  heroGuardHoldTime?: number;
   bossPose: BossPose;
   bossPoseT: number;
   bossHitSide: 'left' | 'right' | 'center';
@@ -746,18 +747,21 @@ export function drawBossCharacter(
         lGloveY = -205 + slide * 45;
         rGloveY = -188 + slide * 52;
       } else {
-        // Knees buckle -> hard collapse FLAT ONTO THE CANVAS MAT with bounce compression!
-        const drop = Math.min(1, p * 1.35);
-        const gravity = Math.pow(drop, 1.85);
-        const bounce = p > 0.74 ? Math.abs(Math.sin((p - 0.74) * Math.PI * 3.8)) * -24 * (1 - p) : 0;
-        offsetX = fallSide * 48 * gravity;
-        offsetY = 238 * gravity + bounce;
-        tilt = fallSide * (1.48 * gravity);
-        headTilt = fallSide * 0.36 * gravity;
-        lGloveX = -142;
-        rGloveX = 142;
-        lGloveY = -145;
-        rGloveY = -155;
+        // 3-phase brutal floor collapse: recoil & knee buckle -> gravity slam -> mat bounce!
+        const buckle = Math.min(1, p / 0.28);
+        const drop = Math.max(0, Math.min(1, (p - 0.22) / 0.44));
+        const gravity = Math.pow(drop, 2.05);
+        const settle = Math.max(0, (p - 0.66) / 0.34);
+        const bounce = settle > 0 ? -Math.abs(Math.sin(settle * Math.PI * 2.2)) * 26 * (1 - settle) : 0;
+
+        offsetX = fallSide * (18 * buckle + 52 * gravity);
+        offsetY = 26 * Math.sin(buckle * Math.PI * 0.5) + 224 * gravity + bounce;
+        tilt = fallSide * (0.18 * buckle + 1.34 * gravity);
+        headTilt = fallSide * (0.28 * buckle + 0.22 * gravity);
+        lGloveX = -112 - 34 * gravity;
+        rGloveX = 112 + 34 * gravity;
+        lGloveY = -108 - 44 * gravity;
+        rGloveY = -114 - 46 * gravity;
       }
       mouth = 'o';
       eyes = 'x';
@@ -1974,15 +1978,21 @@ export function drawHeroBackView(
     offsetY = 12 * Math.sin(p * Math.PI);
     tilt = 0.22 * Math.sin(p * Math.PI);
   } else if (state.heroPose === 'DUCK') {
-    offsetY = 76 * Math.sin(p * Math.PI);
-    lGloveY = -115;
-    rGloveY = -115;
+    const dip = Math.sin(p * Math.PI);
+    offsetY = 86 * dip;
+    offsetX = Math.sin(p * Math.PI * 2) * 14;
+    tilt = Math.sin(p * Math.PI * 2) * 0.08;
+    lGloveX = -52;
+    rGloveX = 52;
+    lGloveY = -124;
+    rGloveY = -124;
   } else if (state.heroPose === 'GUARD') {
-    lGloveX = -32;
-    rGloveX = 32;
-    lGloveY = -168;
-    rGloveY = -168;
-    offsetY = 10;
+    const inParry = (state.heroGuardHoldTime ?? 1) <= 0.24;
+    lGloveX = inParry ? -26 : -34;
+    rGloveX = inParry ? 26 : 34;
+    lGloveY = inParry ? -176 : -166;
+    rGloveY = inParry ? -176 : -166;
+    offsetY = inParry ? 14 : 10;
   } else if (state.heroPose === 'PUNCH_HL') {
     const ext = Math.sin(p * Math.PI);
     offsetY = -20 * ext;
@@ -2029,8 +2039,21 @@ export function drawHeroBackView(
     lGloveX = -102;
     rGloveX = 102;
   } else if (state.heroPose === 'DOWN') {
-    offsetY = 190 * Math.min(1, p);
-    tilt = 0.55 * Math.min(1, p);
+    // 3-phase player knockdown: stagger & gloves fly open -> drop hard -> canvas bounce!
+    const fall = Math.min(1, p);
+    const stagger = Math.min(1, fall / 0.24);
+    const drop = Math.max(0, Math.min(1, (fall - 0.2) / 0.46));
+    const gravity = Math.pow(drop, 2.0);
+    const settle = Math.max(0, (fall - 0.66) / 0.34);
+    const bounce = settle > 0 ? -Math.abs(Math.sin(settle * Math.PI * 2)) * 22 * (1 - settle) : 0;
+
+    offsetX = -16 * stagger + 38 * gravity;
+    offsetY = 22 * Math.sin(stagger * Math.PI * 0.5) + 198 * gravity + bounce;
+    tilt = -0.14 * stagger + 1.05 * gravity;
+    lGloveX = -98 - 32 * gravity;
+    rGloveX = 98 + 32 * gravity;
+    lGloveY = -112 + 34 * gravity;
+    rGloveY = -118 + 30 * gravity;
   }
 
   // Carry slip weave lean directly into counter punches for fluid slip-and-strike motion
@@ -2842,6 +2865,27 @@ export function drawCombatFrame(
   // 6. Hero behind-the-back fighter
   const heroScale = Math.min(w / 500, h / 500) * 0.96;
   drawHeroBackView(ctx, w, h, heroScale, boxer, state, false);
+
+  // Canvas impact shockwave ring & dust puffs beneath hero when knocked to the floor!
+  if (state.heroPose === 'DOWN' && state.heroPoseT > 0.6) {
+    const dp = Math.min(1, (state.heroPoseT - 0.6) / 0.4);
+    ctx.save();
+    ctx.strokeStyle = 'rgba(241, 245, 249, 0.72)';
+    ctx.globalAlpha = Math.max(0, 1 - dp * 0.8);
+    ctx.lineWidth = 6 * (1 - dp * 0.45);
+    ctx.beginPath();
+    ctx.ellipse(w * 0.5 + 22, h * 0.88, 52 + dp * 130, 14 + dp * 24, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    for (let i = 0; i < 6; i++) {
+      const px = w * 0.5 + (i - 2.5) * 38 + (i % 2 === 0 ? -dp : dp) * 28;
+      const py = h * 0.86 - Math.sin(dp * Math.PI) * 18;
+      ctx.fillStyle = 'rgba(226, 232, 240, 0.36)';
+      ctx.beginPath();
+      ctx.arc(px, py, 14 + dp * 16, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
 
   // 7. Smear swoosh arcs
   state.smears.forEach((arc) => {

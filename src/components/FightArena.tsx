@@ -104,6 +104,9 @@ interface EngineState {
   heroKnockdowns: number;
   heroRoundKnockdowns: number;
   heroGuardHeld: boolean;
+  heroGuardHoldTime: number;
+  parryWindowTimer: number;
+  heroCounterType: 'none' | 'slip' | 'roll' | 'parry';
   heroPose: HeroPose;
   heroPoseTimer: number;
   heroPoseDur: number;
@@ -303,6 +306,9 @@ function makeEngine(
     heroKnockdowns: 0,
     heroRoundKnockdowns: 0,
     heroGuardHeld: false,
+    heroGuardHoldTime: 99,
+    parryWindowTimer: 0,
+    heroCounterType: 'none',
     heroPose: 'IDLE',
     heroPoseTimer: 0,
     heroPoseDur: 0.2,
@@ -949,6 +955,9 @@ export function FightArena({
       if (e.knockdownTarget === 'boss' || e.brutalKoActive) return;
 
       if (action === 'GUARD_START') {
+        if (!e.heroGuardHeld) {
+          e.heroGuardHoldTime = 0;
+        }
         e.heroGuardHeld = true;
         if (e.heroPose === 'IDLE' || e.heroPose === 'FATIGUED') {
           e.heroPose = 'GUARD';
@@ -959,6 +968,7 @@ export function FightArena({
       }
       if (action === 'GUARD_END') {
         e.heroGuardHeld = false;
+        e.heroGuardHoldTime = 99;
         if (e.heroPose === 'GUARD') {
           e.heroPose = e.heroFatigued ? 'FATIGUED' : 'IDLE';
           e.heroPoseTimer = 0;
@@ -1039,20 +1049,35 @@ export function FightArena({
         return;
       }
 
-      // Carry slip weave lean & bonus damage into punches fired out of a slip!
+      // Carry slip weave lean & authentic counter type into punches fired out of defense!
       if (canSlipCancel || e.slipWindowTimer > 0) {
         const sDir = e.slipDir;
         e.heroSlipLean = sDir === 'SLIP_L' ? 'left' : sDir === 'SLIP_R' ? 'right' : sDir === 'DUCK' ? 'duck' : null;
-        e.activeSlipBonus = e.slipEvaded ? 1.4 : 1.25;
+        e.activeSlipBonus = e.slipEvaded ? 1.4 : 1.2;
+        if (e.slipEvaded) {
+          e.heroCounterType = sDir === 'DUCK' ? 'roll' : 'slip';
+        } else if (e.parryWindowTimer > 0) {
+          e.heroCounterType = 'parry';
+        } else {
+          e.heroCounterType = 'none';
+        }
         e.slipWindowTimer = 0;
         e.slipEvaded = false;
+        e.parryWindowTimer = 0;
+      } else if (e.parryWindowTimer > 0) {
+        e.heroSlipLean = null;
+        e.activeSlipBonus = 1.38;
+        e.heroCounterType = 'parry';
+        e.parryWindowTimer = 0;
       } else {
         e.heroSlipLean = null;
         e.activeSlipBonus = 1;
+        e.heroCounterType = 'none';
       }
 
       if (action === 'STAR_UPPER') {
         if (e.heroStars <= 0) return;
+        e.heroStamina = Math.max(0, e.heroStamina - 0.5);
         e.heroPose = 'STAR_UPPER';
         e.heroPoseTimer = 0;
         e.heroPoseDur = 0.42;
@@ -1064,6 +1089,11 @@ export function FightArena({
         spawnSmear(e, 'right', true, boxer.auraColor, 10);
         return;
       }
+
+      // Realistic punch stamina expenditure (light jabs cheap, heavy hooks/crosses cost more)
+      const swingCost = isJab ? 0.55 : isCross ? 0.85 : 1.05;
+      e.heroStamina = Math.max(0, e.heroStamina - swingCost);
+      if (e.heroStamina <= 0) e.heroFatigued = true;
 
       e.heroPose = action;
       e.heroPoseTimer = 0;
@@ -1331,6 +1361,14 @@ export function FightArena({
             }
           }
 
+          if (e.parryWindowTimer > 0) {
+            e.parryWindowTimer = Math.max(0, e.parryWindowTimer - dt);
+          }
+
+          if (e.heroPose === 'GUARD' && e.heroGuardHeld) {
+            e.heroGuardHoldTime += dt;
+          }
+
           if (e.comboWindowTimer > 0) {
             e.comboWindowTimer = Math.max(0, e.comboWindowTimer - dt);
             if (e.comboWindowTimer <= 0 && e.slipWindowTimer <= 0) {
@@ -1352,8 +1390,10 @@ export function FightArena({
           ) {
             e.totalElapsedMs += dt * 1000;
             e.roundTimeLeft = Math.max(0, e.roundTimeLeft - dt);
-            e.heroStamina = Math.min(e.heroMaxStamina, e.heroStamina + dt * 0.45);
-            if (e.heroFatigued && e.heroStamina >= 5) {
+            // Holding tight shell guard dramatically slows stamina recovery (realistic breathing!)
+            const regenRate = e.heroPose === 'GUARD' ? 0.08 : e.heroPose === 'IDLE' ? 0.72 : 0.35;
+            e.heroStamina = Math.min(e.heroMaxStamina, e.heroStamina + dt * regenRate);
+            if (e.heroFatigued && e.heroStamina >= 4.5) {
               e.heroFatigued = false;
             }
 
@@ -1400,6 +1440,32 @@ export function FightArena({
           }
 
           if (e.knockdownTarget) {
+            if (e.knockdownTarget === 'boss') {
+              const prevT = e.bossPoseTimer;
+              e.bossPoseTimer = Math.min(e.bossPoseDur, e.bossPoseTimer + dt);
+              const impactT = e.bossPoseDur * (e.koFallType === 'ropes' ? 0.52 : 0.62);
+              if (prevT < impactT && e.bossPoseTimer >= impactT) {
+                e.shakeMag = Math.max(e.shakeMag, reducedMotion ? 0 : e.koFallType === 'ropes' ? 14 : 20);
+                soundEngine.blocked();
+                spawnBurst(
+                  e,
+                  e.koFallType === 'ropes' ? 0.5 + e.koFallSide * 0.22 : 0.5 + e.koFallSide * 0.06,
+                  e.koFallType === 'ropes' ? 0.52 : 0.68,
+                  14,
+                  '#E2E8F0',
+                  'drop',
+                );
+              }
+            } else {
+              const prevT = e.heroPoseTimer;
+              e.heroPoseTimer = Math.min(e.heroPoseDur, e.heroPoseTimer + dt);
+              const impactT = e.heroPoseDur * 0.64;
+              if (prevT < impactT && e.heroPoseTimer >= impactT) {
+                e.shakeMag = Math.max(e.shakeMag, reducedMotion ? 0 : 18);
+                soundEngine.blocked();
+                spawnBurst(e, 0.5, 0.84, 14, '#E2E8F0', 'drop');
+              }
+            }
             e.knockdownTimer += dt;
             if (e.knockdownTimer >= 0.85) {
               e.knockdownTimer = 0;
@@ -1583,8 +1649,11 @@ export function FightArena({
                   const completed = registerComboHit(e, move);
                   const comboMul = e.comboMultiplier;
                   const bodyMul = !isHead ? style.bodyVulnMul : 1;
-                  const dmg = Math.round(18 * powerMul * comboMul * bodyMul);
+                  const dmg = Math.round(19 * powerMul * comboMul * bodyMul);
                   e.bossHp = Math.max(0, e.bossHp - dmg);
+                  e.heroStamina = Math.min(e.heroMaxStamina, e.heroStamina + 2.2);
+                  e.heroFatigued = false;
+                  e.heroCounterType = 'none';
                   recordPunch(e, {
                     phase: 'standing',
                     move,
@@ -1608,31 +1677,35 @@ export function FightArena({
                   e.bossHitZone = isHead ? 'head' : 'body';
                   e.heroStars = Math.min(3, e.heroStars + 1);
                   e.countersLanded += 1;
-                  e.hitStop = completed ? 0.11 : 0.085;
-                  e.shakeMag = reducedMotion ? 0 : 13;
-                  e.flashAlpha = reducedMotion ? 0.08 : 0.3;
+                  e.hitStop = completed ? 0.11 : 0.09;
+                  e.shakeMag = reducedMotion ? 0 : 14;
+                  e.flashAlpha = reducedMotion ? 0.08 : 0.32;
                   e.flashColor = '#FEF08A';
-                  e.speedLineIntensity = 0.92;
+                  e.speedLineIntensity = 0.94;
                   e.speedLineColor = completed?.accentColor ?? '#F59E0B';
                   soundEngine.starGain();
                   soundEngine.punchHit(true);
-                  spawnBurst(e, 0.5, 0.38, 13, '#F59E0B', 'star');
+                  spawnBurst(e, 0.5, 0.38, 14, '#F59E0B', 'star');
                   spawnCallout(
                     e,
-                    completed ? completed.callout : 'COUNTER!',
+                    completed ? completed.callout : 'INTERCEPT!',
                     0.5,
                     0.28,
                     '#10131A',
                     '#F59E0B',
-                    completed ? 1.28 : 1.15,
+                    completed ? 1.28 : 1.18,
                   );
                 } else if (bossOpen) {
                   const wasRecovery = e.bossPose === 'RECOVERY';
+                  const counterKind = e.heroCounterType;
+                  e.heroCounterType = 'none';
+                  const isEarnedCounter = wasRecovery && counterKind !== 'none';
                   const completed = registerComboHit(e, move);
                   const comboMul = e.comboMultiplier;
                   const baseMoveDmg = move === 'HL' ? 10 : move === 'HR' ? 11.5 : 12.5;
                   const bodyMul = !isHead ? style.bodyVulnMul : 1;
-                  const dmg = Math.round(baseMoveDmg * powerMul * comboMul * bodyMul);
+                  const counterBonus = isEarnedCounter ? 1.22 : 1;
+                  const dmg = Math.round(baseMoveDmg * powerMul * comboMul * bodyMul * counterBonus);
                   e.bossHp = Math.max(0, e.bossHp - dmg);
                   recordPunch(e, {
                     phase: 'standing',
@@ -1641,7 +1714,7 @@ export function FightArena({
                     side: hitSide,
                     damage: dmg,
                     comboStep: e.comboCount,
-                    isCounter: false,
+                    isCounter: isEarnedCounter,
                     isFinisher: false,
                     headSnapX: hitSide === 'left' ? 0.9 : -0.9,
                     headSnapY: 0.28,
@@ -1651,22 +1724,36 @@ export function FightArena({
                   e.bossHitZone = isHead ? 'head' : 'body';
 
                   if (wasRecovery) {
+                    const counterLabel =
+                      counterKind === 'parry'
+                        ? 'PARRY COUNTER!'
+                        : counterKind === 'roll'
+                          ? !isHead
+                            ? 'BODY RIP!'
+                            : 'WEAVE COUNTER!'
+                          : counterKind === 'slip'
+                            ? move === 'HL'
+                              ? 'CHECK HOOK!'
+                              : 'PULL COUNTER!'
+                            : 'COUNTER!';
                     e.bossPose = 'STUNNED';
                     e.bossPoseTimer = 0;
                     e.bossPoseDur = 2.25 + style.stunExtendBonus + (completed?.stunExtendSec ?? 0);
                     e.bossStunHitsLeft = Math.max(5, opponent.counterHitsAllowed + 2);
                     e.bossInStunChain = true;
                     e.heroStars = Math.min(3, e.heroStars + 1);
+                    e.heroStamina = Math.min(e.heroMaxStamina, e.heroStamina + (isEarnedCounter ? 2.4 : 1.2));
+                    e.heroFatigued = false;
                     e.countersLanded += 1;
                     soundEngine.starGain();
                     spawnCallout(
                       e,
-                      completed ? completed.callout : 'STUNNED!',
+                      completed ? completed.callout : counterLabel,
                       0.5,
                       0.3,
                       '#10131A',
-                      '#F59E0B',
-                      1.12,
+                      counterKind === 'parry' ? '#38BDF8' : '#F59E0B',
+                      isEarnedCounter ? 1.22 : 1.12,
                     );
                   } else if (e.bossPose === 'STUNNED' || e.bossPose === 'HIT') {
                     if (e.bossPose === 'STUNNED') {
@@ -2115,54 +2202,178 @@ export function FightArena({
                 const pat = e.bossActivePattern;
                 if (pat && !e.bossStrikeApplied && e.bossPoseTimer >= e.bossPoseDur * 0.45) {
                   e.bossStrikeApplied = true;
-                  const evaded =
+                  const isHighHorizontal =
+                    pat.kind === 'left_hook' || pat.kind === 'right_hook' || pat.kind === 'double_jab';
+                  const isSideSlipMatch =
                     (pat.avoid === 'left' && e.heroPose === 'DODGE_L') ||
                     (pat.avoid === 'right' && e.heroPose === 'DODGE_R') ||
-                    (pat.avoid === 'duck' && e.heroPose === 'DUCK') ||
                     (pat.avoid === 'either_side' &&
                       (e.heroPose === 'DODGE_L' || e.heroPose === 'DODGE_R'));
+                  // Realistic bob-and-weave: DUCK rolls cleanly under horizontal head hooks & jabs!
+                  const isRollUnder = e.heroPose === 'DUCK' && (pat.avoid === 'duck' || isHighHorizontal);
+                  const inEvasivePose = isSideSlipMatch || isRollUnder;
+                  const dodgeProgress = e.heroPoseDur > 0 ? e.heroPoseTimer / e.heroPoseDur : 1;
+                  const isLateExitGraze = inEvasivePose && dodgeProgress > 0.85;
+                  const isPerfectEvade = inEvasivePose && dodgeProgress <= 0.62;
 
-                  if (evaded) {
-                    e.heroStamina = Math.min(e.heroMaxStamina, e.heroStamina + 2);
+                  // Punishing realistic mistakes: ducking INTO an uppercut or leaning INTO a hook!
+                  const duckedIntoUppercut = e.heroPose === 'DUCK' && pat.kind === 'uppercut';
+                  const leanedIntoHook =
+                    (pat.kind === 'left_hook' && e.heroPose === 'DODGE_L') ||
+                    (pat.kind === 'right_hook' && e.heroPose === 'DODGE_R');
+
+                  // Timed Just-Guard / Parry when raising guard right before impact!
+                  const isParry =
+                    e.heroPose === 'GUARD' &&
+                    e.heroGuardHoldTime <= 0.24 &&
+                    pat.kind !== 'overhead';
+
+                  if (inEvasivePose && !isLateExitGraze) {
+                    e.heroStamina = Math.min(
+                      e.heroMaxStamina,
+                      e.heroStamina + (isPerfectEvade ? 3 : 1.5),
+                    );
                     e.heroFatigued = false;
-                    e.slipWindowTimer = Math.max(e.slipWindowTimer, 1.05);
+                    e.slipWindowTimer = Math.max(e.slipWindowTimer, isPerfectEvade ? 1.15 : 0.9);
                     e.slipEvaded = true;
-                    e.comboWindowTimer = Math.max(e.comboWindowTimer, 1.25);
-                    spawnCallout(e, 'SLIP!', 0.5, 0.62, '#10131A', '#F59E0B', 0.92);
-                    e.speedLineIntensity = 0.45;
+                    e.comboWindowTimer = Math.max(e.comboWindowTimer, 1.3);
+                    if (isPerfectEvade) {
+                      e.hitStop = 0.042;
+                      e.bossPoseDur = Math.max(e.bossPoseDur, pat.strikeMs / 1000 + 0.06);
+                    }
+                    const label = isRollUnder
+                      ? isPerfectEvade
+                        ? 'CLEAN ROLL!'
+                        : 'ROLL UNDER!'
+                      : isPerfectEvade
+                        ? 'PERFECT SLIP!'
+                        : 'SLIP!';
+                    spawnCallout(
+                      e,
+                      label,
+                      0.5,
+                      0.61,
+                      '#10131A',
+                      isPerfectEvade ? '#FDE047' : '#F59E0B',
+                      isPerfectEvade ? 1.08 : 0.92,
+                    );
+                    soundEngine.dodge();
+                    e.speedLineIntensity = isPerfectEvade ? 0.65 : 0.45;
                     e.speedLineColor = '#F59E0B';
+                  } else if (isLateExitGraze) {
+                    const grazeDmg = Math.max(
+                      2,
+                      Math.round(pat.damage * diff.heroDamageTakenMul * style.damageMul * 0.45),
+                    );
+                    e.heroHp = Math.max(0, e.heroHp - grazeDmg);
+                    e.roundBossDmg += grazeDmg;
+                    e.heroStamina = Math.max(0, e.heroStamina - 1);
+                    e.shakeMag = reducedMotion ? 0 : 7;
+                    soundEngine.blocked();
+                    spawnCallout(e, 'GRAZE!', 0.5, 0.62, '#FFFFFF', '#64748B', 0.92);
+                  } else if (isParry) {
+                    const parryChip = Math.max(
+                      1,
+                      Math.round(pat.damage * diff.heroDamageTakenMul * style.damageMul * 0.08),
+                    );
+                    e.heroHp = Math.max(0, e.heroHp - parryChip);
+                    e.roundBossDmg += parryChip;
+                    e.heroStamina = Math.min(e.heroMaxStamina, e.heroStamina + 1.2);
+                    e.heroFatigued = false;
+                    e.parryWindowTimer = 0.85;
+                    e.comboWindowTimer = Math.max(e.comboWindowTimer, 1.1);
+                    e.hitStop = 0.065;
+                    e.shakeMag = reducedMotion ? 0 : 8;
+                    e.flashAlpha = reducedMotion ? 0.06 : 0.22;
+                    e.flashColor = '#38BDF8';
+                    // Snap opponent straight into open RECOVERY after a crisp parry!
+                    e.bossPose = 'RECOVERY';
+                    e.bossPoseTimer = 0;
+                    e.bossPoseDur = Math.max(0.68, (pat.recoveryMs * 1.12) / 1000);
+                    soundEngine.starGain();
+                    spawnBurst(e, 0.5, 0.64, 10, '#38BDF8', 'spark');
+                    spawnCallout(e, 'PARRY!', 0.5, 0.6, '#10131A', '#38BDF8', 1.15);
                   } else if (e.heroPose === 'GUARD' && pat.kind !== 'overhead') {
+                    // Uppercuts & low body sweeps split/bleed through a lazy held high guard!
+                    const bleedRatio =
+                      pat.kind === 'uppercut' ? 0.55 : pat.kind === 'body_sweep' ? 0.42 : 0.24;
                     const chip = Math.max(
                       3,
-                      Math.round(pat.damage * diff.heroDamageTakenMul * style.damageMul * 0.25),
+                      Math.round(pat.damage * diff.heroDamageTakenMul * style.damageMul * bleedRatio),
                     );
                     e.heroHp = Math.max(0, e.heroHp - chip);
                     e.roundBossDmg += chip;
-                    e.heroStamina = Math.max(0, e.heroStamina - (2 + style.guardDrainBonus));
-                    if (e.heroStamina <= 0) e.heroFatigued = true;
-                    e.shakeMag = reducedMotion ? 0 : 6;
+                    const drain =
+                      (pat.kind === 'uppercut' ? 3 : 2) + style.guardDrainBonus;
+                    e.heroStamina = Math.max(0, e.heroStamina - drain);
+                    e.shakeMag = reducedMotion ? 0 : pat.kind === 'uppercut' ? 11 : 6;
                     soundEngine.blocked();
-                    spawnCallout(e, 'GUARD!', 0.5, 0.66, '#FFFFFF', '#334155', 0.88);
+                    if (e.heroStamina <= 0) {
+                      e.heroFatigued = true;
+                      e.heroGuardHeld = false;
+                      e.heroPose = 'HIT';
+                      e.heroPoseTimer = 0;
+                      e.heroPoseDur = 0.42;
+                      resetCombo(e);
+                      spawnBurst(e, 0.5, 0.66, 12, '#EF4444', 'spark');
+                      spawnCallout(e, 'GUARD BREAK!', 0.5, 0.6, '#FFFFFF', '#DC2626', 1.18);
+                    } else {
+                      spawnCallout(
+                        e,
+                        pat.kind === 'uppercut'
+                          ? 'SPLIT!'
+                          : pat.kind === 'body_sweep'
+                            ? 'BODY SHOT!'
+                            : 'GUARD!',
+                        0.5,
+                        0.66,
+                        '#FFFFFF',
+                        pat.kind === 'uppercut' ? '#DC2626' : '#334155',
+                        0.92,
+                      );
+                    }
                   } else {
+                    const mistakeMul = duckedIntoUppercut ? 1.35 : leanedIntoHook ? 1.25 : 1;
+                    const guardCrushed = e.heroPose === 'GUARD' && pat.kind === 'overhead';
                     const scaledDmg = Math.max(
                       4,
-                      Math.round(pat.damage * diff.heroDamageTakenMul * style.damageMul),
+                      Math.round(
+                        pat.damage *
+                          diff.heroDamageTakenMul *
+                          style.damageMul *
+                          mistakeMul,
+                      ),
                     );
                     e.heroHp = Math.max(0, e.heroHp - scaledDmg);
                     e.roundBossDmg += scaledDmg;
                     e.heroPose = 'HIT';
                     e.heroPoseTimer = 0;
-                    e.heroPoseDur = 0.34;
+                    e.heroPoseDur = duckedIntoUppercut ? 0.42 : 0.34;
                     e.heroStars = 0;
+                    e.heroCounterType = 'none';
                     resetCombo(e);
-                    e.hitStop = 0.06;
-                    e.shakeMag = reducedMotion ? 0 : 15;
-                    e.flashAlpha = reducedMotion ? 0.1 : 0.38;
+                    e.hitStop = duckedIntoUppercut ? 0.09 : 0.06;
+                    e.shakeMag = reducedMotion ? 0 : duckedIntoUppercut ? 20 : 15;
+                    e.flashAlpha = reducedMotion ? 0.1 : 0.4;
                     e.flashColor = '#DC2626';
-                    e.speedLineIntensity = 0.85;
+                    e.speedLineIntensity = 0.88;
                     e.speedLineColor = '#DC2626';
                     soundEngine.heroHurt();
-                    spawnCallout(e, pat.comicWord, 0.5, 0.58, '#FFFFFF', '#DC2626', 1.18);
+                    spawnCallout(
+                      e,
+                      duckedIntoUppercut
+                        ? 'CHINNED!!'
+                        : leanedIntoHook
+                          ? 'CAUGHT!'
+                          : guardCrushed
+                            ? 'CRUSHED!'
+                            : pat.comicWord,
+                      0.5,
+                      0.58,
+                      '#FFFFFF',
+                      '#DC2626',
+                      duckedIntoUppercut ? 1.28 : 1.18,
+                    );
                     spawnBurst(e, 0.5, 0.72, 10, '#DC2626', 'spark');
                   }
 
@@ -2172,6 +2383,7 @@ export function FightArena({
                     e.heroRoundKnockdowns += 1;
                     e.heroPose = 'DOWN';
                     e.heroPoseTimer = 0;
+                    e.heroPoseDur = 0.78;
                     e.knockdownCount = 0;
                     e.knockdownTimer = 0;
                     e.getupTaps = 0;
@@ -2274,6 +2486,7 @@ export function FightArena({
           heroPoseT: e.heroPoseDur > 0 ? e.heroPoseTimer / e.heroPoseDur : 0,
           heroFatigued: e.heroFatigued,
           heroSlipLean: e.heroSlipLean,
+          heroGuardHoldTime: e.heroGuardHoldTime,
           bossPose: e.bossPose,
           bossPoseT: e.bossPoseDur > 0 ? e.bossPoseTimer / e.bossPoseDur : 0,
           bossHitSide: e.bossHitSide,
