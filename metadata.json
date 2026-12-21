@@ -1,0 +1,6 @@
+{
+  "name": "Iron Ink KO",
+  "description": "A Punch-Out inspired manga boxing game for Android and desktop featuring a custom boxer studio and three escalating comic-book villain circuits.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

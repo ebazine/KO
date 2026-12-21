@@ -1,0 +1,1835 @@
+import {
+  ArrowDown,
+  ArrowLeft,
+  ArrowRight,
+  ListChecks,
+  Pause,
+  Play,
+  Shield,
+  Sparkles,
+  Volume2,
+  VolumeX,
+  X,
+} from 'lucide-react';
+import {useCallback, useEffect, useRef, useState} from 'react';
+import {soundEngine} from '../game/audio';
+import {
+  COMBO_WINDOW_SEC,
+  MAX_HISTORY_LEN,
+  MOVE_SHORT_LABEL,
+  SIGNATURE_COMBOS,
+  SLIP_BUFF_SEC,
+  SLIP_COMBOS,
+  formatComboSequence,
+  getChainMultiplier,
+  getNextComboHint,
+  matchCompletedCombo,
+  matchSlipCombo,
+  type FlowMove,
+  type PunchMove,
+  type SlipMove,
+} from '../game/combos';
+import {
+  drawCombatFrame,
+  type BossPose,
+  type ComicCallout,
+  type HeroPose,
+  type Particle,
+  type RenderState,
+  type SmearArc,
+} from '../game/renderer';
+import {getCircuitMeta} from '../game/roster';
+import type {
+  AttackPattern,
+  BoxerProfile,
+  CombatAction,
+  FightResult,
+  HudSnapshot,
+  Opponent,
+} from '../game/types';
+
+interface FightArenaProps {
+  boxer: BoxerProfile;
+  opponent: Opponent;
+  muted: boolean;
+  reducedMotion: boolean;
+  onToggleMute: () => void;
+  onExit: () => void;
+  onFinish: (result: FightResult) => void;
+}
+
+const ROUND_DURATION_SEC = 90;
+const MAX_ROUNDS = 3;
+
+interface EngineState {
+  time: number;
+  paused: boolean;
+  ended: boolean;
+  hitStop: number;
+  round: number;
+  roundTimeLeft: number;
+  totalElapsedMs: number;
+  roundBanner: string | null;
+  roundBannerTimer: number;
+
+  heroHp: number;
+  heroMaxHp: number;
+  heroStamina: number;
+  heroMaxStamina: number;
+  heroFatigued: boolean;
+  heroStars: number;
+  heroKnockdowns: number;
+  heroRoundKnockdowns: number;
+  heroGuardHeld: boolean;
+  heroPose: HeroPose;
+  heroPoseTimer: number;
+  heroPoseDur: number;
+  heroImpactApplied: boolean;
+
+  bossHp: number;
+  bossMaxHp: number;
+  bossKnockdowns: number;
+  bossRoundKnockdowns: number;
+  bossPose: BossPose;
+  bossPoseTimer: number;
+  bossPoseDur: number;
+  bossNextAttackTimer: number;
+  bossActivePattern: AttackPattern | null;
+  bossStrikeApplied: boolean;
+  bossStunHitsLeft: number;
+  bossHitSide: 'left' | 'right' | 'center';
+  bossHitZone: 'head' | 'body';
+  bossGlintSoundPlayed: boolean;
+
+  knockdownTarget: 'hero' | 'boss' | null;
+  knockdownCount: number;
+  knockdownTimer: number;
+  bossRiseAt: number;
+  getupTaps: number;
+  getupNeeded: number;
+
+  comboCount: number;
+  comboMultiplier: number;
+  comboHistory: PunchMove[];
+  flowHistory: FlowMove[];
+  slipWindowTimer: number;
+  slipDir: SlipMove | null;
+  slipEvaded: boolean;
+  heroSlipLean: 'left' | 'right' | 'duck' | null;
+  activeSlipBonus: number;
+  comboWindowTimer: number;
+  comboNameBanner: string | null;
+  comboNameTimer: number;
+  lastCompletedComboId: string | null;
+  maxCombo: number;
+  combosCompleted: number;
+
+  countersLanded: number;
+  starsUsed: number;
+  bufferedAction: CombatAction | null;
+  bufferTimer: number;
+
+  speedLineIntensity: number;
+  speedLineColor: string;
+  flashAlpha: number;
+  flashColor: string;
+  shakeMag: number;
+  starCutIn: number;
+  particles: Particle[];
+  callouts: ComicCallout[];
+  smears: SmearArc[];
+}
+
+function makeEngine(boxer: BoxerProfile, opponent: Opponent): EngineState {
+  const heroMaxHp = 85 + boxer.stats.chin * 12;
+  const heroMaxStamina = 12 + boxer.stats.stamina * 2;
+  return {
+    time: 0,
+    paused: false,
+    ended: false,
+    hitStop: 0,
+    round: 1,
+    roundTimeLeft: ROUND_DURATION_SEC,
+    totalElapsedMs: 0,
+    roundBanner: 'ROUND 1 — FIGHT!',
+    roundBannerTimer: 1.5,
+
+    heroHp: heroMaxHp,
+    heroMaxHp,
+    heroStamina: heroMaxStamina,
+    heroMaxStamina,
+    heroFatigued: false,
+    heroStars: 0,
+    heroKnockdowns: 0,
+    heroRoundKnockdowns: 0,
+    heroGuardHeld: false,
+    heroPose: 'IDLE',
+    heroPoseTimer: 0,
+    heroPoseDur: 0.2,
+    heroImpactApplied: false,
+
+    bossHp: opponent.maxHp,
+    bossMaxHp: opponent.maxHp,
+    bossKnockdowns: 0,
+    bossRoundKnockdowns: 0,
+    bossPose: 'TAUNT',
+    bossPoseTimer: 0,
+    bossPoseDur: 1.1,
+    bossNextAttackTimer: 1.35,
+    bossActivePattern: null,
+    bossStrikeApplied: false,
+    bossStunHitsLeft: Math.max(5, opponent.counterHitsAllowed + 2),
+    bossHitSide: 'center',
+    bossHitZone: 'head',
+    bossGlintSoundPlayed: false,
+
+    knockdownTarget: null,
+    knockdownCount: 0,
+    knockdownTimer: 0,
+    bossRiseAt: 5,
+    getupTaps: 0,
+    getupNeeded: 7,
+
+    comboCount: 0,
+    comboMultiplier: 1,
+    comboHistory: [],
+    flowHistory: [],
+    slipWindowTimer: 0,
+    slipDir: null,
+    slipEvaded: false,
+    heroSlipLean: null,
+    activeSlipBonus: 1,
+    comboWindowTimer: 0,
+    comboNameBanner: null,
+    comboNameTimer: 0,
+    lastCompletedComboId: null,
+    maxCombo: 0,
+    combosCompleted: 0,
+
+    countersLanded: 0,
+    starsUsed: 0,
+    bufferedAction: null,
+    bufferTimer: 0,
+
+    speedLineIntensity: 0,
+    speedLineColor: '#F59E0B',
+    flashAlpha: 0,
+    flashColor: '#FFFFFF',
+    shakeMag: 0,
+    starCutIn: 0,
+    particles: [],
+    callouts: [],
+    smears: [],
+  };
+}
+
+function getBossStateLabel(e: EngineState): string {
+  if (e.knockdownTarget === 'boss') return 'DOWN';
+  if (e.bossPose === 'STUNNED') return 'STUNNED';
+  if (e.bossPose === 'WINDUP') return 'INCOMING';
+  if (e.bossPose === 'FEINT') return 'FEINT';
+  if (e.bossPose === 'RECOVERY') return 'OPEN!';
+  if (e.bossPose === 'BLOCK') return 'GUARD';
+  if (e.bossPose === 'STRIKE') return 'STRIKE';
+  return 'READY';
+}
+
+function actionToMove(pose: HeroPose): PunchMove | null {
+  if (pose === 'PUNCH_HL') return 'HL';
+  if (pose === 'PUNCH_HR') return 'HR';
+  if (pose === 'PUNCH_BL') return 'BL';
+  if (pose === 'PUNCH_BR') return 'BR';
+  if (pose === 'STAR_UPPER') return 'STAR';
+  return null;
+}
+
+export function FightArena({
+  boxer,
+  opponent,
+  muted,
+  reducedMotion,
+  onToggleMute,
+  onExit,
+  onFinish,
+}: FightArenaProps) {
+  const circuit = getCircuitMeta(opponent.circuit);
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const engineRef = useRef<EngineState>(makeEngine(boxer, opponent));
+  const lastHudPushRef = useRef(0);
+  const touchStartRef = useRef<{x: number; y: number; t: number} | null>(null);
+  const sizeRef = useRef({w: 500, h: 520});
+
+  const [paused, setPaused] = useState(false);
+  const [showComboSheet, setShowComboSheet] = useState(false);
+  const [hud, setHud] = useState<HudSnapshot>(() => {
+    const e = engineRef.current;
+    return {
+      heroHp: e.heroHp,
+      heroMaxHp: e.heroMaxHp,
+      heroStamina: e.heroStamina,
+      heroMaxStamina: e.heroMaxStamina,
+      heroFatigued: false,
+      heroStars: 0,
+      heroKnockdowns: 0,
+      bossHp: e.bossHp,
+      bossMaxHp: e.bossMaxHp,
+      bossKnockdowns: 0,
+      bossStateLabel: 'READY',
+      bossTellDir: null,
+      round: 1,
+      roundTimeLeft: ROUND_DURATION_SEC,
+      paused: false,
+      comboCount: 0,
+      comboMultiplier: 1,
+      comboWindowRatio: 0,
+      comboSequence: [],
+      comboNameBanner: null,
+      comboNextHint: null,
+      knockdownCountdown: null,
+      knockdownTarget: null,
+      roundBanner: 'ROUND 1 — FIGHT!',
+      getupTaps: 0,
+      getupNeeded: 7,
+    };
+  });
+
+  const spawnCallout = useCallback(
+    (e: EngineState, text: string, xFrac: number, yFrac: number, color: string, bg: string, scale = 1) => {
+      const {w, h} = sizeRef.current;
+      e.callouts.push({
+        text,
+        x: w * xFrac + (Math.random() - 0.5) * 24,
+        y: h * yFrac + (Math.random() - 0.5) * 16,
+        color,
+        bg,
+        scale,
+        rot: (Math.random() - 0.5) * 0.24,
+        life: 0.62,
+        maxLife: 0.62,
+      });
+    },
+    [],
+  );
+
+  const spawnBurst = useCallback(
+    (e: EngineState, xFrac: number, yFrac: number, count: number, color: string, kind: Particle['kind']) => {
+      const {w, h} = sizeRef.current;
+      for (let i = 0; i < count; i++) {
+        const a = Math.random() * Math.PI * 2;
+        const speed = 120 + Math.random() * 280;
+        e.particles.push({
+          x: w * xFrac,
+          y: h * yFrac,
+          vx: Math.cos(a) * speed,
+          vy: Math.sin(a) * speed - 60,
+          size: kind === 'star' ? 12 + Math.random() * 6 : 4 + Math.random() * 6,
+          color,
+          life: 0.35 + Math.random() * 0.3,
+          maxLife: 0.65,
+          kind,
+        });
+      }
+    },
+    [],
+  );
+
+  const spawnSmear = useCallback(
+    (e: EngineState, side: 'left' | 'right', upper: boolean, color: string, widthBonus = 0) => {
+      const {w, h} = sizeRef.current;
+      const sx = side === 'left' ? w * 0.34 : w * 0.66;
+      const ex = w * 0.5 + (side === 'left' ? -12 : 12);
+      const ey = upper ? h * 0.34 : h * 0.49;
+      e.smears.push({
+        x1: sx,
+        y1: h * 0.78,
+        cx: side === 'left' ? w * 0.25 : w * 0.75,
+        cy: upper ? h * 0.5 : h * 0.62,
+        x2: ex,
+        y2: ey,
+        color,
+        width: (upper ? 24 : 20) + widthBonus,
+        life: 0.22,
+        maxLife: 0.22,
+      });
+    },
+    [],
+  );
+
+  const resetCombo = useCallback((e: EngineState) => {
+    e.comboCount = 0;
+    e.comboMultiplier = 1;
+    e.comboHistory = [];
+    e.flowHistory = [];
+    e.comboWindowTimer = 0;
+    e.lastCompletedComboId = null;
+  }, []);
+
+  const registerComboHit = useCallback(
+    (e: EngineState, move: PunchMove) => {
+      if (e.comboWindowTimer <= 0 && e.slipWindowTimer <= 0) {
+        e.comboCount = 0;
+        e.comboHistory = [];
+        e.flowHistory = [];
+        e.lastCompletedComboId = null;
+      }
+
+      e.comboCount += 1;
+      if (e.comboCount > e.maxCombo) e.maxCombo = e.comboCount;
+      e.comboHistory = [...e.comboHistory, move].slice(-MAX_HISTORY_LEN);
+      e.flowHistory = [...e.flowHistory, move].slice(-MAX_HISTORY_LEN);
+      e.comboWindowTimer = COMBO_WINDOW_SEC;
+
+      const completedStrike = matchCompletedCombo(e.comboHistory);
+      const completedSlip = matchSlipCombo(e.flowHistory);
+      const completed =
+        completedStrike && completedSlip
+          ? completedStrike.multiplier >= completedSlip.multiplier
+            ? completedStrike
+            : completedSlip
+          : (completedStrike ?? completedSlip);
+
+      const baseChainMult = getChainMultiplier(e.comboCount);
+      const slipBoost = e.activeSlipBonus;
+      e.activeSlipBonus = 1;
+
+      if (completed) {
+        e.comboMultiplier = Number(
+          Math.max(baseChainMult * slipBoost, completed.multiplier * (slipBoost > 1.25 ? 1.1 : 1)).toFixed(2),
+        );
+        e.comboNameBanner = completed.name;
+        e.comboNameTimer = 1.2;
+        if (completed.id !== e.lastCompletedComboId) {
+          e.combosCompleted += 1;
+          e.lastCompletedComboId = completed.id;
+        }
+        if (completed.bonusStars > 0) {
+          e.heroStars = Math.min(3, e.heroStars + completed.bonusStars);
+        }
+        return completed;
+      }
+
+      e.comboMultiplier = Number((baseChainMult * slipBoost).toFixed(2));
+      if (e.comboCount >= 2) {
+        soundEngine.comboStep(e.comboCount);
+      }
+      return null;
+    },
+    [],
+  );
+
+  const finishBout = useCallback(
+    (e: EngineState, victory: boolean, method: FightResult['method']) => {
+      if (e.ended) return;
+      e.ended = true;
+      const timeBonus = victory ? Math.max(0, 3000 - Math.floor(e.totalElapsedMs / 35)) : 0;
+      const score =
+        (victory ? 5000 : 800) +
+        timeBonus +
+        e.countersLanded * 350 +
+        e.bossKnockdowns * 600 +
+        e.starsUsed * 250 +
+        e.combosCompleted * 420 +
+        e.maxCombo * 120 -
+        e.heroKnockdowns * 400;
+
+      let grade: FightResult['grade'] = 'C';
+      if (victory) {
+        if (e.heroKnockdowns === 0 && e.totalElapsedMs < 65000) grade = 'S';
+        else if (e.heroKnockdowns <= 1 && e.totalElapsedMs < 115000) grade = 'A';
+        else grade = 'B';
+      }
+
+      if (victory) soundEngine.victory();
+      else soundEngine.knockdown();
+
+      onFinish({
+        opponentId: opponent.id,
+        victory,
+        method,
+        elapsedMs: Math.round(e.totalElapsedMs),
+        round: e.round,
+        heroKnockdowns: e.heroKnockdowns,
+        bossKnockdowns: e.bossKnockdowns,
+        countersLanded: e.countersLanded,
+        starsUsed: e.starsUsed,
+        maxCombo: e.maxCombo,
+        combosCompleted: e.combosCompleted,
+        grade,
+        isNewBest: false,
+        score: Math.max(0, score),
+      });
+    },
+    [onFinish, opponent.id],
+  );
+
+  const dispatchAction = useCallback(
+    (action: CombatAction) => {
+      const e = engineRef.current;
+      if (e.paused || e.ended) return;
+
+      // Tap recovery mini-game while hero is knocked down
+      if (e.knockdownTarget === 'hero') {
+        if (action !== 'GUARD_END') {
+          e.getupTaps += 1;
+          soundEngine.dodge();
+          e.shakeMag = reducedMotion ? 0 : 4;
+          if (e.getupTaps >= e.getupNeeded) {
+            e.knockdownTarget = null;
+            e.heroPose = 'IDLE';
+            e.heroHp = Math.round(e.heroMaxHp * Math.max(0.35, 0.7 - e.heroRoundKnockdowns * 0.14));
+            e.heroStamina = e.heroMaxStamina;
+            e.heroFatigued = false;
+            e.roundBanner = 'BACK UP — FIGHT!';
+            e.roundBannerTimer = 1.0;
+            e.bossNextAttackTimer = 0.9;
+            spawnCallout(e, 'RISE!', 0.5, 0.6, '#10131A', '#F59E0B', 1.15);
+            soundEngine.starGain();
+          }
+        }
+        return;
+      }
+
+      if (e.knockdownTarget === 'boss') return;
+
+      if (action === 'GUARD_START') {
+        e.heroGuardHeld = true;
+        if (e.heroPose === 'IDLE' || e.heroPose === 'FATIGUED') {
+          e.heroPose = 'GUARD';
+          e.heroPoseTimer = 0;
+          e.heroPoseDur = 99;
+        }
+        return;
+      }
+      if (action === 'GUARD_END') {
+        e.heroGuardHeld = false;
+        if (e.heroPose === 'GUARD') {
+          e.heroPose = e.heroFatigued ? 'FATIGUED' : 'IDLE';
+          e.heroPoseTimer = 0;
+        }
+        return;
+      }
+
+      const isPunchAction =
+        action === 'PUNCH_HL' ||
+        action === 'PUNCH_HR' ||
+        action === 'PUNCH_BL' ||
+        action === 'PUNCH_BR' ||
+        action === 'STAR_UPPER';
+
+      const inSlipPose =
+        e.heroPose === 'DODGE_L' || e.heroPose === 'DODGE_R' || e.heroPose === 'DUCK';
+
+      // Seamless slip-to-strike cancel: let players weave and whip punches right out of a slip!
+      const canSlipCancel = inSlipPose && isPunchAction && e.heroPoseTimer >= e.heroPoseDur * 0.28;
+      const canActNow =
+        e.heroPose === 'IDLE' || e.heroPose === 'GUARD' || e.heroPose === 'FATIGUED' || canSlipCancel;
+
+      if (!canActNow) {
+        if (e.heroPoseTimer >= e.heroPoseDur * 0.32) {
+          e.bufferedAction = action;
+          e.bufferTimer = 0.22;
+        }
+        return;
+      }
+
+      const dodgeDur = Math.max(0.27, 0.42 - boxer.stats.speed * 0.012);
+      const isJab = action === 'PUNCH_HL';
+      const isCross = action === 'PUNCH_HR';
+      const basePunch = Math.max(0.14, 0.26 - boxer.stats.speed * 0.01);
+      const punchDur =
+        (isJab ? basePunch * 0.86 : isCross ? basePunch * 0.94 : basePunch * 1.04) *
+        (canSlipCancel || e.slipWindowTimer > 0 ? 0.9 : 1);
+
+      if (action === 'DODGE_L' || action === 'DODGE_R' || action === 'DUCK') {
+        e.heroPose = action;
+        e.heroPoseTimer = 0;
+        e.heroPoseDur = dodgeDur;
+        e.heroImpactApplied = false;
+        e.heroSlipLean = null;
+        e.slipWindowTimer = SLIP_BUFF_SEC;
+        e.slipEvaded = false;
+        const slipMove: SlipMove =
+          action === 'DODGE_L' ? 'SLIP_L' : action === 'DODGE_R' ? 'SLIP_R' : 'DUCK';
+        e.slipDir = slipMove;
+        e.flowHistory = [...e.flowHistory, slipMove].slice(-MAX_HISTORY_LEN);
+        e.comboWindowTimer = Math.max(e.comboWindowTimer, 1.0);
+        soundEngine.dodge();
+        if (e.heroFatigued) {
+          e.heroStamina = Math.min(e.heroMaxStamina, e.heroStamina + 2);
+          if (e.heroStamina >= 4) e.heroFatigued = false;
+        }
+        return;
+      }
+
+      if (e.heroFatigued) {
+        soundEngine.blocked();
+        spawnCallout(e, 'TIRED!', 0.5, 0.72, '#FFFFFF', '#475569', 0.85);
+        return;
+      }
+
+      // Carry slip weave lean & bonus damage into punches fired out of a slip!
+      if (canSlipCancel || e.slipWindowTimer > 0) {
+        const sDir = e.slipDir;
+        e.heroSlipLean = sDir === 'SLIP_L' ? 'left' : sDir === 'SLIP_R' ? 'right' : sDir === 'DUCK' ? 'duck' : null;
+        e.activeSlipBonus = e.slipEvaded ? 1.4 : 1.25;
+        e.slipWindowTimer = 0;
+        e.slipEvaded = false;
+      } else {
+        e.heroSlipLean = null;
+        e.activeSlipBonus = 1;
+      }
+
+      if (action === 'STAR_UPPER') {
+        if (e.heroStars <= 0) return;
+        e.heroPose = 'STAR_UPPER';
+        e.heroPoseTimer = 0;
+        e.heroPoseDur = 0.42;
+        e.heroImpactApplied = false;
+        e.starCutIn = 0.52;
+        e.speedLineIntensity = 1;
+        e.speedLineColor = boxer.auraColor;
+        soundEngine.swoosh();
+        spawnSmear(e, 'right', true, boxer.auraColor, 10);
+        return;
+      }
+
+      e.heroPose = action;
+      e.heroPoseTimer = 0;
+      e.heroPoseDur = punchDur;
+      e.heroImpactApplied = false;
+      soundEngine.swoosh();
+      const isLeft = action === 'PUNCH_HL' || action === 'PUNCH_BL';
+      const isHead = action === 'PUNCH_HL' || action === 'PUNCH_HR';
+      spawnSmear(
+        e,
+        isLeft ? 'left' : 'right',
+        isHead,
+        e.heroSlipLean ? '#F59E0B' : boxer.auraColor,
+        Math.min(10, e.comboCount * 2 + (e.heroSlipLean ? 4 : 0)),
+      );
+    },
+    [boxer.auraColor, boxer.stats.speed, reducedMotion, spawnCallout, spawnSmear],
+  );
+
+  useEffect(() => {
+    engineRef.current.ended = false;
+    soundEngine.bell(1);
+    return () => {
+      engineRef.current.ended = true;
+    };
+  }, []);
+
+  const setPausedState = useCallback((nextPaused: boolean) => {
+    engineRef.current.paused = nextPaused;
+    setPaused(nextPaused);
+  }, []);
+
+  useEffect(() => {
+    const onKeyDown = (ev: KeyboardEvent) => {
+      if (ev.repeat) return;
+      const k = ev.key.toLowerCase();
+      if (k === 'p' || k === 'escape') {
+        ev.preventDefault();
+        if (showComboSheet) {
+          setShowComboSheet(false);
+          setPausedState(false);
+        } else {
+          setPausedState(!engineRef.current.paused);
+        }
+        return;
+      }
+      if (k === 'c') {
+        ev.preventDefault();
+        setShowComboSheet((prev) => {
+          const next = !prev;
+          setPausedState(next);
+          return next;
+        });
+        return;
+      }
+      if (k === 'arrowleft' || k === 'a') dispatchAction('DODGE_L');
+      else if (k === 'arrowright' || k === 'd') dispatchAction('DODGE_R');
+      else if (k === 'arrowdown' || k === 's') dispatchAction('DUCK');
+      else if (k === 'arrowup' || k === 'w') dispatchAction('GUARD_START');
+      else if (k === 'q' || k === 'u') dispatchAction('PUNCH_HL');
+      else if (k === 'e' || k === 'i') dispatchAction('PUNCH_HR');
+      else if (k === 'z' || k === 'j') dispatchAction('PUNCH_BL');
+      else if (k === 'x' || k === 'k') dispatchAction('PUNCH_BR');
+      else if (k === ' ' || k === 'enter') {
+        ev.preventDefault();
+        dispatchAction('STAR_UPPER');
+      }
+    };
+    const onKeyUp = (ev: KeyboardEvent) => {
+      const k = ev.key.toLowerCase();
+      if (k === 'arrowup' || k === 'w') dispatchAction('GUARD_END');
+    };
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+    };
+  }, [dispatchAction, setPausedState, showComboSheet]);
+
+  useEffect(() => {
+    const container = containerRef.current;
+    const canvas = canvasRef.current;
+    if (!container || !canvas) return;
+
+    const resize = () => {
+      const rect = container.getBoundingClientRect();
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const w = Math.max(300, Math.floor(rect.width));
+      const h = Math.max(260, Math.floor(rect.height));
+      sizeRef.current = {w, h};
+      canvas.width = Math.floor(w * dpr);
+      canvas.height = Math.floor(h * dpr);
+    };
+
+    resize();
+    const obs = new ResizeObserver(resize);
+    obs.observe(container);
+    return () => obs.disconnect();
+  }, []);
+
+  // Main 60fps Game Loop
+  useEffect(() => {
+    let raf = 0;
+    let lastTime = performance.now();
+
+    const step = (now: number) => {
+      const rawDt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
+      lastTime = now;
+
+      const e = engineRef.current;
+      const canvas = canvasRef.current;
+      const ctx = canvas?.getContext('2d');
+
+      if (!e.paused && !e.ended) {
+        e.time += rawDt;
+
+        e.speedLineIntensity = Math.max(0, e.speedLineIntensity - rawDt * 2.2);
+        e.flashAlpha = Math.max(0, e.flashAlpha - rawDt * 4.5);
+        e.shakeMag = Math.max(0, e.shakeMag - rawDt * 38);
+        e.starCutIn = Math.max(0, e.starCutIn - rawDt * 1.45);
+
+        e.particles = e.particles.filter((pt) => {
+          pt.life -= rawDt;
+          pt.x += pt.vx * rawDt;
+          pt.y += pt.vy * rawDt;
+          pt.vy += 420 * rawDt;
+          return pt.life > 0;
+        });
+        e.callouts = e.callouts.filter((c) => {
+          c.life -= rawDt;
+          c.y -= 28 * rawDt;
+          return c.life > 0;
+        });
+        e.smears = e.smears.filter((s) => {
+          s.life -= rawDt;
+          return s.life > 0;
+        });
+
+        if (e.hitStop > 0) {
+          e.hitStop -= rawDt;
+        } else {
+          const dt = rawDt;
+
+          if (e.roundBannerTimer > 0) {
+            e.roundBannerTimer -= dt;
+            if (e.roundBannerTimer <= 0) e.roundBanner = null;
+          }
+
+          if (e.comboNameTimer > 0) {
+            e.comboNameTimer -= dt;
+            if (e.comboNameTimer <= 0) e.comboNameBanner = null;
+          }
+
+          if (e.slipWindowTimer > 0) {
+            e.slipWindowTimer = Math.max(0, e.slipWindowTimer - dt);
+            if (e.slipWindowTimer <= 0) {
+              e.slipEvaded = false;
+            }
+          }
+
+          if (e.comboWindowTimer > 0) {
+            e.comboWindowTimer = Math.max(0, e.comboWindowTimer - dt);
+            if (e.comboWindowTimer <= 0 && e.slipWindowTimer <= 0) {
+              resetCombo(e);
+            }
+          }
+
+          if (e.bufferTimer > 0) {
+            e.bufferTimer -= dt;
+            if (e.bufferTimer <= 0) e.bufferedAction = null;
+          }
+
+          if (!e.knockdownTarget) {
+            e.totalElapsedMs += dt * 1000;
+            e.roundTimeLeft = Math.max(0, e.roundTimeLeft - dt);
+            e.heroStamina = Math.min(e.heroMaxStamina, e.heroStamina + dt * 0.45);
+            if (e.heroFatigued && e.heroStamina >= 5) {
+              e.heroFatigued = false;
+            }
+
+            if (e.roundTimeLeft <= 0) {
+              if (e.round >= MAX_ROUNDS) {
+                const heroRatio = e.heroHp / e.heroMaxHp;
+                const bossRatio = e.bossHp / e.bossMaxHp;
+                finishBout(e, heroRatio >= bossRatio, heroRatio >= bossRatio ? 'DECISION' : 'DEFEAT');
+              } else {
+                e.round += 1;
+                e.roundTimeLeft = ROUND_DURATION_SEC;
+                e.heroRoundKnockdowns = 0;
+                e.bossRoundKnockdowns = 0;
+                e.heroHp = Math.min(e.heroMaxHp, e.heroHp + Math.round(e.heroMaxHp * 0.28));
+                e.bossHp = Math.min(e.bossMaxHp, e.bossHp + Math.round(e.bossMaxHp * 0.16));
+                e.heroStamina = e.heroMaxStamina;
+                e.heroFatigued = false;
+                resetCombo(e);
+                e.bossPose = 'TAUNT';
+                e.bossPoseTimer = 0;
+                e.bossPoseDur = 1.1;
+                e.bossNextAttackTimer = 1.3;
+                e.roundBanner = `ROUND ${e.round} — FIGHT!`;
+                e.roundBannerTimer = 1.6;
+                soundEngine.bell(2);
+              }
+            }
+          }
+
+          if (e.knockdownTarget) {
+            e.knockdownTimer += dt;
+            if (e.knockdownTimer >= 0.85) {
+              e.knockdownTimer = 0;
+              e.knockdownCount += 1;
+              soundEngine.blocked();
+
+              if (e.knockdownTarget === 'boss') {
+                spawnCallout(e, `${e.knockdownCount}!`, 0.5, 0.34, '#FFFFFF', '#DC2626', 1.25);
+                if (e.knockdownCount >= 10) {
+                  finishBout(e, true, 'KO');
+                } else if (e.knockdownCount >= e.bossRiseAt && e.bossRoundKnockdowns < 3) {
+                  e.knockdownTarget = null;
+                  e.bossPose = 'GETUP';
+                  e.bossPoseTimer = 0;
+                  e.bossPoseDur = 0.7;
+                  e.bossHp = Math.round(e.bossMaxHp * Math.max(0.28, 0.62 - e.bossKnockdowns * 0.14));
+                  e.bossNextAttackTimer = 1.1;
+                  e.roundBanner = 'UP — KEEP SWINGING!';
+                  e.roundBannerTimer = 1.1;
+                  spawnCallout(e, 'AGAIN!', 0.5, 0.38, '#10131A', '#F59E0B', 1.0);
+                }
+              } else {
+                spawnCallout(e, `${e.knockdownCount}!`, 0.5, 0.34, '#FFFFFF', '#10131A', 1.25);
+                if (e.knockdownCount >= 10) {
+                  finishBout(e, false, 'DEFEAT');
+                }
+              }
+            }
+          } else {
+            // HERO POSE UPDATE
+            if (e.heroPose !== 'IDLE' && e.heroPose !== 'FATIGUED' && e.heroPose !== 'GUARD') {
+              e.heroPoseTimer += dt;
+
+              const move = actionToMove(e.heroPose);
+              if (move && !e.heroImpactApplied && e.heroPoseTimer >= e.heroPoseDur * 0.44) {
+                e.heroImpactApplied = true;
+                const isStar = move === 'STAR';
+                const isHead = move === 'HL' || move === 'HR' || isStar;
+                const hitSide: 'left' | 'right' = move === 'HL' || move === 'BL' ? 'left' : 'right';
+
+                const powerMul = 0.85 + boxer.stats.power * 0.095;
+                const bossOpen =
+                  e.bossPose === 'RECOVERY' ||
+                  e.bossPose === 'STUNNED' ||
+                  e.bossPose === 'HIT' ||
+                  e.bossPose === 'TAUNT';
+                const bossCounterWindow =
+                  e.bossPose === 'WINDUP' &&
+                  e.bossActivePattern &&
+                  e.bossPoseTimer / (e.bossActivePattern.windupMs / 1000) >=
+                    e.bossActivePattern.glintTiming - 0.12;
+
+                if (isStar) {
+                  const starsSpent = e.heroStars;
+                  e.heroStars = 0;
+                  e.starsUsed += starsSpent;
+                  const completed = registerComboHit(e, 'STAR');
+                  const comboMul = e.comboMultiplier;
+                  const dmg = Math.round((34 + starsSpent * 16) * powerMul * comboMul);
+                  e.bossHp = Math.max(0, e.bossHp - dmg);
+                  e.bossPose = 'HIT';
+                  e.bossPoseTimer = 0;
+                  e.bossPoseDur = 0.44;
+                  e.bossHitSide = 'center';
+                  e.bossHitZone = 'head';
+                  e.bossActivePattern = null;
+                  e.hitStop = completed ? 0.14 : 0.12;
+                  e.shakeMag = reducedMotion ? 0 : 20;
+                  e.flashAlpha = reducedMotion ? 0.1 : 0.48;
+                  e.flashColor = boxer.auraColor;
+                  e.speedLineIntensity = 1;
+                  e.speedLineColor = boxer.auraColor;
+                  soundEngine.starUppercut();
+                  spawnBurst(e, 0.5, 0.36, 20, boxer.auraColor, 'star');
+                  spawnCallout(
+                    e,
+                    completed ? completed.callout : starsSpent >= 3 ? 'MAX K.O.!' : 'WHAM!!',
+                    0.5,
+                    0.3,
+                    '#10131A',
+                    '#F59E0B',
+                    completed ? 1.4 : 1.32,
+                  );
+                } else if (bossCounterWindow) {
+                  const completed = registerComboHit(e, move);
+                  const comboMul = e.comboMultiplier;
+                  const dmg = Math.round(18 * powerMul * comboMul);
+                  e.bossHp = Math.max(0, e.bossHp - dmg);
+                  e.bossPose = 'STUNNED';
+                  e.bossPoseTimer = 0;
+                  e.bossPoseDur = 2.25 + (completed?.stunExtendSec ?? 0);
+                  e.bossStunHitsLeft = Math.max(5, opponent.counterHitsAllowed + 2);
+                  e.bossActivePattern = null;
+                  e.bossHitSide = hitSide;
+                  e.bossHitZone = isHead ? 'head' : 'body';
+                  e.heroStars = Math.min(3, e.heroStars + 1);
+                  e.countersLanded += 1;
+                  e.hitStop = completed ? 0.11 : 0.085;
+                  e.shakeMag = reducedMotion ? 0 : 13;
+                  e.flashAlpha = reducedMotion ? 0.08 : 0.3;
+                  e.flashColor = '#FEF08A';
+                  e.speedLineIntensity = 0.92;
+                  e.speedLineColor = completed?.accentColor ?? '#F59E0B';
+                  soundEngine.starGain();
+                  soundEngine.punchHit(true);
+                  spawnBurst(e, 0.5, 0.38, 13, '#F59E0B', 'star');
+                  spawnCallout(
+                    e,
+                    completed ? completed.callout : 'COUNTER!',
+                    0.5,
+                    0.28,
+                    '#10131A',
+                    '#F59E0B',
+                    completed ? 1.28 : 1.15,
+                  );
+                } else if (bossOpen) {
+                  const wasRecovery = e.bossPose === 'RECOVERY';
+                  const completed = registerComboHit(e, move);
+                  const comboMul = e.comboMultiplier;
+                  const baseMoveDmg = move === 'HL' ? 10 : move === 'HR' ? 11.5 : 12.5;
+                  const dmg = Math.round(baseMoveDmg * powerMul * comboMul);
+                  e.bossHp = Math.max(0, e.bossHp - dmg);
+                  e.bossHitSide = hitSide;
+                  e.bossHitZone = isHead ? 'head' : 'body';
+
+                  if (wasRecovery) {
+                    e.bossPose = 'STUNNED';
+                    e.bossPoseTimer = 0;
+                    e.bossPoseDur = 2.25 + (completed?.stunExtendSec ?? 0);
+                    e.bossStunHitsLeft = Math.max(5, opponent.counterHitsAllowed + 2);
+                    e.heroStars = Math.min(3, e.heroStars + 1);
+                    e.countersLanded += 1;
+                    soundEngine.starGain();
+                    spawnCallout(
+                      e,
+                      completed ? completed.callout : 'STUNNED!',
+                      0.5,
+                      0.3,
+                      '#10131A',
+                      '#F59E0B',
+                      1.12,
+                    );
+                  } else if (e.bossPose === 'STUNNED' || e.bossPose === 'HIT') {
+                    if (e.bossPose === 'STUNNED') {
+                      e.bossStunHitsLeft -= 1;
+                    } else if (e.bossStunHitsLeft > 0) {
+                      e.bossStunHitsLeft -= 1;
+                    }
+                    if (completed) {
+                      // Rewarding combo finisher! Extends stagger slightly & erupts with juice
+                      e.bossPose = 'STUNNED';
+                      e.bossPoseTimer = 0;
+                      e.bossPoseDur = 0.9 + completed.stunExtendSec;
+                      e.bossStunHitsLeft = Math.max(e.bossStunHitsLeft, completed.sequence.length >= 4 ? 2 : 1);
+                      soundEngine.comboFinisher(completed.sequence.length);
+                      spawnBurst(e, 0.5, 0.36, completed.sequence.length >= 4 ? 16 : 10, completed.accentColor, 'star');
+                      spawnCallout(
+                        e,
+                        completed.callout,
+                        0.5,
+                        0.3,
+                        '#10131A',
+                        completed.accentColor,
+                        completed.sequence.length >= 4 ? 1.32 : 1.12,
+                      );
+                    } else if (e.bossStunHitsLeft <= 0) {
+                      e.bossPose = 'IDLE';
+                      e.bossNextAttackTimer = opponent.attackDelayMin / 1000;
+                      spawnCallout(e, isHead ? 'BAM!' : 'THUD!', 0.5 + (hitSide === 'left' ? -0.1 : 0.1), 0.38, '#FFFFFF', '#DC2626', 0.96);
+                    } else {
+                      e.bossPose = 'HIT';
+                      e.bossPoseTimer = 0;
+                      e.bossPoseDur = 0.36;
+                      spawnCallout(
+                        e,
+                        `${dmg}!`,
+                        0.5 + (hitSide === 'left' ? -0.1 : 0.1),
+                        0.38,
+                        '#FFFFFF',
+                        e.comboCount >= 3 ? '#F59E0B' : '#DC2626',
+                        0.88 + Math.min(0.28, e.comboCount * 0.05),
+                      );
+                    }
+                  } else {
+                    e.bossPose = 'HIT';
+                    e.bossPoseTimer = 0;
+                    e.bossPoseDur = 0.28;
+                    spawnCallout(e, completed ? completed.callout : 'POW!', 0.5, 0.38, '#FFFFFF', '#DC2626', 0.94);
+                  }
+
+                  e.hitStop = completed ? (completed.sequence.length >= 4 ? 0.1 : 0.075) : 0.045;
+                  e.shakeMag = reducedMotion ? 0 : completed ? 13 : 6 + Math.min(5, e.comboCount);
+                  e.speedLineIntensity = completed ? 0.92 : Math.min(0.85, 0.45 + e.comboCount * 0.09);
+                  e.speedLineColor = completed ? completed.accentColor : boxer.auraColor;
+                  soundEngine.punchHit(Boolean(completed) || isHead);
+                  spawnBurst(e, 0.5, isHead ? 0.34 : 0.5, completed ? 12 : 8, completed ? completed.accentColor : '#F4F1EA', 'drop');
+                } else {
+                  // Boss blocks or allows a clean combo starter/extender when not guarding
+                  const guardFactor = e.comboCount > 0 ? opponent.guardChance * 0.45 : opponent.guardChance;
+                  const canGuard = Math.random() < guardFactor || e.bossPose === 'BLOCK';
+                  if (canGuard && e.bossPose === 'IDLE') {
+                    e.bossPose = 'BLOCK';
+                    e.bossPoseTimer = 0;
+                    e.bossPoseDur = 0.34;
+                    e.heroStamina = Math.max(0, e.heroStamina - 1);
+                    resetCombo(e);
+                    if (e.heroStamina <= 0) e.heroFatigued = true;
+                    soundEngine.blocked();
+                    spawnCallout(e, 'BLOCK!', 0.5, 0.4, '#FFFFFF', '#334155', 0.85);
+                  } else {
+                    const completed = registerComboHit(e, move);
+                    const comboMul = e.comboMultiplier;
+                    const chipBase = move === 'HL' ? 6 : move === 'HR' ? 7 : 8.5;
+                    const chip = Math.round(chipBase * powerMul * comboMul);
+                    e.bossHp = Math.max(0, e.bossHp - chip);
+                    e.bossPose = 'HIT';
+                    e.bossPoseTimer = 0;
+                    e.bossPoseDur = completed ? 0.42 : 0.32;
+                    e.bossStunHitsLeft = Math.max(e.bossStunHitsLeft, completed ? 2 : 3);
+                    e.bossHitSide = hitSide;
+                    e.bossHitZone = isHead ? 'head' : 'body';
+                    if (completed) {
+                      soundEngine.comboFinisher(completed.sequence.length);
+                      e.hitStop = 0.085;
+                      e.shakeMag = reducedMotion ? 0 : 11;
+                      e.speedLineIntensity = 0.82;
+                      e.speedLineColor = completed.accentColor;
+                      spawnBurst(e, 0.5, isHead ? 0.36 : 0.5, 11, completed.accentColor, 'star');
+                      spawnCallout(e, completed.callout, 0.5, 0.34, '#10131A', completed.accentColor, 1.15);
+                    } else {
+                      soundEngine.punchHit(false);
+                      spawnBurst(e, 0.5, isHead ? 0.36 : 0.5, 5, '#F59E0B', 'spark');
+                      spawnCallout(e, e.comboCount >= 2 ? `${chip}!` : 'SNAP!', 0.5, 0.42, '#10131A', '#F4F1EA', 0.85);
+                    }
+                  }
+                }
+
+                // Check Boss Knockdown
+                if (e.bossHp <= 0) {
+                  e.knockdownTarget = 'boss';
+                  e.bossKnockdowns += 1;
+                  e.bossRoundKnockdowns += 1;
+                  e.bossPose = 'KNOCKDOWN';
+                  e.bossPoseTimer = 0;
+                  e.bossPoseDur = 0.7;
+                  e.knockdownCount = 0;
+                  e.knockdownTimer = 0;
+                  e.bossRiseAt = Math.min(
+                    9,
+                    Math.floor(opponent.knockdownRecoveryBase + e.bossKnockdowns * 1.4),
+                  );
+                  e.flashAlpha = reducedMotion ? 0.1 : 0.45;
+                  e.flashColor = '#FFFFFF';
+                  e.shakeMag = reducedMotion ? 0 : 18;
+                  e.speedLineIntensity = 1;
+                  e.speedLineColor = '#DC2626';
+                  soundEngine.knockdown();
+                  spawnCallout(e, 'DOWN!!', 0.5, 0.36, '#FFFFFF', '#DC2626', 1.4);
+
+                  if (e.bossRoundKnockdowns >= 3) {
+                    e.roundBanner = 'T.K.O. — 3 KNOCKDOWNS!';
+                    e.roundBannerTimer = 1.6;
+                    window.setTimeout(() => {
+                      finishBout(engineRef.current, true, 'TKO');
+                    }, 900);
+                  }
+                }
+              }
+
+              if (e.heroPoseTimer >= e.heroPoseDur) {
+                e.heroSlipLean = null;
+                if (e.heroGuardHeld) {
+                  e.heroPose = 'GUARD';
+                  e.heroPoseTimer = 0;
+                  e.heroPoseDur = 99;
+                } else {
+                  e.heroPose = e.heroFatigued ? 'FATIGUED' : 'IDLE';
+                  e.heroPoseTimer = 0;
+                }
+                if (e.bufferedAction) {
+                  const next = e.bufferedAction;
+                  e.bufferedAction = null;
+                  e.bufferTimer = 0;
+                  dispatchAction(next);
+                }
+              }
+            }
+
+            // BOSS AI STATE MACHINE
+            if (e.knockdownTarget === null) {
+              if (e.bossPose === 'IDLE') {
+                e.bossNextAttackTimer -= dt;
+                if (e.bossNextAttackTimer <= 0) {
+                  const pat =
+                    opponent.patterns[Math.floor(Math.random() * opponent.patterns.length)];
+                  e.bossActivePattern = pat;
+                  e.bossStrikeApplied = false;
+                  e.bossGlintSoundPlayed = false;
+                  if (Math.random() < pat.feintChance) {
+                    e.bossPose = 'FEINT';
+                    e.bossPoseTimer = 0;
+                    e.bossPoseDur = 0.28;
+                  } else {
+                    e.bossPose = 'WINDUP';
+                    e.bossPoseTimer = 0;
+                    e.bossPoseDur = pat.windupMs / 1000;
+                  }
+                }
+              } else if (e.bossPose === 'TAUNT') {
+                e.bossPoseTimer += dt;
+                if (e.bossPoseTimer >= e.bossPoseDur) {
+                  e.bossPose = 'IDLE';
+                  e.bossPoseTimer = 0;
+                }
+              } else if (e.bossPose === 'BLOCK') {
+                e.bossPoseTimer += dt;
+                if (e.bossPoseTimer >= e.bossPoseDur) {
+                  e.bossPose = 'IDLE';
+                  e.bossPoseTimer = 0;
+                }
+              } else if (e.bossPose === 'FEINT') {
+                e.bossPoseTimer += dt;
+                if (e.bossPoseTimer >= e.bossPoseDur && e.bossActivePattern) {
+                  e.bossPose = 'WINDUP';
+                  e.bossPoseTimer = 0;
+                  e.bossPoseDur = e.bossActivePattern.windupMs / 1000;
+                }
+              } else if (e.bossPose === 'WINDUP') {
+                e.bossPoseTimer += dt;
+                const pat = e.bossActivePattern;
+                if (pat) {
+                  const progress = e.bossPoseTimer / e.bossPoseDur;
+                  if (progress >= pat.glintTiming && !e.bossGlintSoundPlayed) {
+                    e.bossGlintSoundPlayed = true;
+                    soundEngine.telegraph();
+                    e.speedLineIntensity = Math.max(e.speedLineIntensity, 0.35);
+                    e.speedLineColor = '#F59E0B';
+                  }
+                  if (e.bossPoseTimer >= e.bossPoseDur) {
+                    e.bossPose = 'STRIKE';
+                    e.bossPoseTimer = 0;
+                    e.bossPoseDur = pat.strikeMs / 1000;
+                    e.bossStrikeApplied = false;
+                    soundEngine.swoosh();
+                  }
+                }
+              } else if (e.bossPose === 'STRIKE') {
+                e.bossPoseTimer += dt;
+                const pat = e.bossActivePattern;
+                if (pat && !e.bossStrikeApplied && e.bossPoseTimer >= e.bossPoseDur * 0.45) {
+                  e.bossStrikeApplied = true;
+                  const evaded =
+                    (pat.avoid === 'left' && e.heroPose === 'DODGE_L') ||
+                    (pat.avoid === 'right' && e.heroPose === 'DODGE_R') ||
+                    (pat.avoid === 'duck' && e.heroPose === 'DUCK') ||
+                    (pat.avoid === 'either_side' &&
+                      (e.heroPose === 'DODGE_L' || e.heroPose === 'DODGE_R'));
+
+                  if (evaded) {
+                    e.heroStamina = Math.min(e.heroMaxStamina, e.heroStamina + 2);
+                    e.heroFatigued = false;
+                    e.slipWindowTimer = Math.max(e.slipWindowTimer, 1.05);
+                    e.slipEvaded = true;
+                    e.comboWindowTimer = Math.max(e.comboWindowTimer, 1.25);
+                    spawnCallout(e, 'SLIP!', 0.5, 0.62, '#10131A', '#F59E0B', 0.92);
+                    e.speedLineIntensity = 0.45;
+                    e.speedLineColor = '#F59E0B';
+                  } else if (e.heroPose === 'GUARD' && pat.kind !== 'overhead') {
+                    const chip = Math.max(3, Math.round(pat.damage * 0.25));
+                    e.heroHp = Math.max(0, e.heroHp - chip);
+                    e.heroStamina = Math.max(0, e.heroStamina - 2);
+                    if (e.heroStamina <= 0) e.heroFatigued = true;
+                    e.shakeMag = reducedMotion ? 0 : 6;
+                    soundEngine.blocked();
+                    spawnCallout(e, 'GUARD!', 0.5, 0.66, '#FFFFFF', '#334155', 0.88);
+                  } else {
+                    e.heroHp = Math.max(0, e.heroHp - pat.damage);
+                    e.heroPose = 'HIT';
+                    e.heroPoseTimer = 0;
+                    e.heroPoseDur = 0.34;
+                    e.heroStars = 0;
+                    resetCombo(e);
+                    e.hitStop = 0.06;
+                    e.shakeMag = reducedMotion ? 0 : 15;
+                    e.flashAlpha = reducedMotion ? 0.1 : 0.38;
+                    e.flashColor = '#DC2626';
+                    e.speedLineIntensity = 0.85;
+                    e.speedLineColor = '#DC2626';
+                    soundEngine.heroHurt();
+                    spawnCallout(e, pat.comicWord, 0.5, 0.58, '#FFFFFF', '#DC2626', 1.18);
+                    spawnBurst(e, 0.5, 0.72, 10, '#DC2626', 'spark');
+                  }
+
+                  if (e.heroHp <= 0) {
+                    e.knockdownTarget = 'hero';
+                    e.heroKnockdowns += 1;
+                    e.heroRoundKnockdowns += 1;
+                    e.heroPose = 'DOWN';
+                    e.heroPoseTimer = 0;
+                    e.knockdownCount = 0;
+                    e.knockdownTimer = 0;
+                    e.getupTaps = 0;
+                    e.getupNeeded = 6 + e.heroKnockdowns * 3;
+                    e.roundBanner = 'TAP FAST TO GET UP!';
+                    e.roundBannerTimer = 2.5;
+                    soundEngine.knockdown();
+                    if (e.heroRoundKnockdowns >= 3) {
+                      window.setTimeout(() => finishBout(engineRef.current, false, 'DEFEAT'), 900);
+                    }
+                  }
+                }
+                if (pat && e.bossPoseTimer >= e.bossPoseDur) {
+                  e.bossPose = 'RECOVERY';
+                  e.bossPoseTimer = 0;
+                  e.bossPoseDur = pat.recoveryMs / 1000;
+                }
+              } else if (e.bossPose === 'RECOVERY') {
+                e.bossPoseTimer += dt;
+                if (e.bossPoseTimer >= e.bossPoseDur) {
+                  e.bossPose = 'IDLE';
+                  e.bossActivePattern = null;
+                  e.bossNextAttackTimer =
+                    (opponent.attackDelayMin +
+                      Math.random() * (opponent.attackDelayMax - opponent.attackDelayMin)) /
+                    1000;
+                }
+              } else if (e.bossPose === 'HIT') {
+                e.bossPoseTimer += dt;
+                if (e.bossPoseTimer >= e.bossPoseDur) {
+                  e.bossPose = e.bossStunHitsLeft > 0 && e.bossPoseDur > 0.25 ? 'STUNNED' : 'IDLE';
+                  if (e.bossPose === 'IDLE') {
+                    e.bossNextAttackTimer =
+                      (opponent.attackDelayMin +
+                        Math.random() * (opponent.attackDelayMax - opponent.attackDelayMin)) /
+                      1000;
+                  }
+                }
+              } else if (e.bossPose === 'STUNNED') {
+                e.bossPoseTimer += dt;
+                if (e.bossPoseTimer >= e.bossPoseDur) {
+                  e.bossPose = 'IDLE';
+                  e.bossStunHitsLeft = Math.max(5, opponent.counterHitsAllowed + 2);
+                  e.bossNextAttackTimer = 0.75;
+                }
+              } else if (e.bossPose === 'GETUP') {
+                e.bossPoseTimer += dt;
+                if (e.bossPoseTimer >= e.bossPoseDur) {
+                  e.bossPose = 'IDLE';
+                  e.bossPoseTimer = 0;
+                }
+              }
+            }
+          }
+        }
+      }
+
+      if (ctx && canvas) {
+        const {w, h} = sizeRef.current;
+        const dpr = canvas.width / Math.max(1, w);
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+        const pat = e.bossActivePattern;
+        const glint =
+          e.bossPose === 'WINDUP' &&
+          pat !== null &&
+          e.bossPoseTimer / Math.max(0.01, e.bossPoseDur) >= pat.glintTiming;
+
+        const renderState: RenderState = {
+          time: e.time,
+          heroPose: e.heroPose,
+          heroPoseT: e.heroPoseDur > 0 ? e.heroPoseTimer / e.heroPoseDur : 0,
+          heroFatigued: e.heroFatigued,
+          heroSlipLean: e.heroSlipLean,
+          bossPose: e.bossPose,
+          bossPoseT: e.bossPoseDur > 0 ? e.bossPoseTimer / e.bossPoseDur : 0,
+          bossHitSide: e.bossHitSide,
+          bossHitZone: e.bossHitZone,
+          bossAttackKind: pat?.kind ?? null,
+          bossAvoidDir: pat?.avoid ?? null,
+          bossGlint: glint,
+          bossStunRatio: e.bossPose === 'STUNNED' ? 1 - e.bossPoseTimer / Math.max(0.1, e.bossPoseDur) : 0,
+          bossDownProgress:
+            e.bossPose === 'KNOCKDOWN' || e.bossPose === 'GETUP'
+              ? Math.min(1, e.bossPoseTimer / Math.max(0.1, e.bossPoseDur))
+              : 0,
+          speedLineIntensity: e.speedLineIntensity,
+          speedLineColor: e.speedLineColor,
+          flashAlpha: e.flashAlpha,
+          flashColor: e.flashColor,
+          shakeX: reducedMotion ? 0 : (Math.random() - 0.5) * e.shakeMag * 2,
+          shakeY: reducedMotion ? 0 : (Math.random() - 0.5) * e.shakeMag * 1.5,
+          starCutIn: e.starCutIn,
+          particles: e.particles,
+          callouts: e.callouts,
+          smears: e.smears,
+        };
+
+        drawCombatFrame(ctx, w, h, circuit, opponent, boxer, renderState);
+      }
+
+      if (now - lastHudPushRef.current > 60) {
+        lastHudPushRef.current = now;
+        const pat = e.bossActivePattern;
+        const glint =
+          e.bossPose === 'WINDUP' &&
+          pat !== null &&
+          e.bossPoseTimer / Math.max(0.01, e.bossPoseDur) >= pat.glintTiming;
+        const hint = getNextComboHint(e.comboHistory, e.heroStars > 0);
+        setHud({
+          heroHp: Math.ceil(e.heroHp),
+          heroMaxHp: e.heroMaxHp,
+          heroStamina: Math.floor(e.heroStamina),
+          heroMaxStamina: e.heroMaxStamina,
+          heroFatigued: e.heroFatigued,
+          heroStars: e.heroStars,
+          heroKnockdowns: e.heroKnockdowns,
+          bossHp: Math.ceil(e.bossHp),
+          bossMaxHp: e.bossMaxHp,
+          bossKnockdowns: e.bossKnockdowns,
+          bossStateLabel: getBossStateLabel(e),
+          bossTellDir:
+            glint && pat
+              ? pat.avoid === 'either_side'
+                ? 'left'
+                : pat.avoid
+              : e.bossPose === 'STUNNED'
+                ? 'star'
+                : null,
+          round: e.round,
+          roundTimeLeft: Math.ceil(e.roundTimeLeft),
+          paused: e.paused,
+          comboCount: e.comboCount,
+          comboMultiplier: e.comboMultiplier,
+          comboWindowRatio: Math.max(0, Math.min(1, e.comboWindowTimer / COMBO_WINDOW_SEC)),
+          comboSequence: e.comboHistory.slice(-4).map((m) => MOVE_SHORT_LABEL[m]),
+          comboNameBanner: e.comboNameBanner,
+          comboNextHint: hint
+            ? {
+                moveKey: hint.nextMove,
+                label: MOVE_SHORT_LABEL[hint.nextMove],
+                targetName: hint.targetName,
+              }
+            : null,
+          knockdownCountdown: e.knockdownTarget ? e.knockdownCount : null,
+          knockdownTarget: e.knockdownTarget,
+          roundBanner: e.roundBanner,
+          getupTaps: e.getupTaps,
+          getupNeeded: e.getupNeeded,
+        });
+      }
+
+      raf = requestAnimationFrame(step);
+    };
+
+    raf = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(raf);
+  }, [boxer, circuit, dispatchAction, finishBout, opponent, reducedMotion, resetCombo, registerComboHit, spawnBurst, spawnCallout]);
+
+  const handlePointerDown = (ev: React.PointerEvent<HTMLDivElement>) => {
+    touchStartRef.current = {x: ev.clientX, y: ev.clientY, t: performance.now()};
+  };
+
+  const handlePointerUp = (ev: React.PointerEvent<HTMLDivElement>) => {
+    const start = touchStartRef.current;
+    touchStartRef.current = null;
+    if (!start) return;
+    const dx = ev.clientX - start.x;
+    const dy = ev.clientY - start.y;
+    const dist = Math.hypot(dx, dy);
+
+    if (dist > 34) {
+      if (Math.abs(dx) > Math.abs(dy)) {
+        dispatchAction(dx < 0 ? 'DODGE_L' : 'DODGE_R');
+      } else if (dy > 0) {
+        dispatchAction('DUCK');
+      } else {
+        dispatchAction(engineRef.current.heroStars > 0 ? 'STAR_UPPER' : 'PUNCH_HR');
+      }
+      return;
+    }
+
+    const rect = ev.currentTarget.getBoundingClientRect();
+    const relX = (ev.clientX - rect.left) / rect.width;
+    const relY = (ev.clientY - rect.top) / rect.height;
+    if (relY < 0.48) {
+      dispatchAction(relX < 0.5 ? 'PUNCH_HL' : 'PUNCH_HR');
+    } else {
+      dispatchAction(relX < 0.5 ? 'PUNCH_BL' : 'PUNCH_BR');
+    }
+  };
+
+  const togglePause = () => {
+    if (showComboSheet) {
+      setShowComboSheet(false);
+      setPausedState(false);
+      return;
+    }
+    setPausedState(!paused);
+  };
+
+  const toggleComboSheet = () => {
+    const next = !showComboSheet;
+    setShowComboSheet(next);
+    setPausedState(next);
+  };
+
+  const formatTimer = (sec: number) => {
+    const m = Math.floor(sec / 60);
+    const s = sec % 60;
+    return `${m}:${s.toString().padStart(2, '0')}`;
+  };
+
+  const heroPct = Math.max(0, Math.min(100, (hud.heroHp / Math.max(1, hud.heroMaxHp)) * 100));
+  const bossPct = Math.max(0, Math.min(100, (hud.bossHp / Math.max(1, hud.bossMaxHp)) * 100));
+  const nextKey = hud.comboNextHint?.moveKey ?? null;
+
+  return (
+    <div className="flex h-dvh w-full flex-col overflow-hidden bg-[#10131A] text-white select-none">
+      {/* Compact Arcade Top HUD */}
+      <header className="pt-safe shrink-0 border-b-2 border-white/15 bg-[#0C0E14] px-3 py-2 sm:px-5">
+        <div className="mx-auto flex max-w-6xl items-center gap-2 sm:gap-4">
+          {/* Hero HP & Stamina */}
+          <div className="min-w-0 flex-1">
+            <div className="flex items-baseline justify-between gap-2 text-[11px] font-bold">
+              <span className="truncate text-white">{boxer.name}</span>
+              <span className="font-mono-num text-[#F59E0B]">
+                {hud.heroHp}/{hud.heroMaxHp}
+              </span>
+            </div>
+            <div className="mt-1 h-3 w-full overflow-hidden border border-white/30 bg-[#1F2430]">
+              <div
+                className={`h-full transition-all duration-100 ${
+                  hud.heroFatigued ? 'bg-[#64748B]' : heroPct < 30 ? 'bg-[#DC2626]' : 'bg-[#22C55E]'
+                }`}
+                style={{width: `${heroPct}%`}}
+              />
+            </div>
+            <div className="mt-1 flex items-center justify-between text-[10px] text-white/75">
+              <span className="font-mono-num">
+                STA {hud.heroStamina}/{hud.heroMaxStamina}
+                {hud.heroFatigued ? ' · TIRED' : ''}
+              </span>
+              <span className="flex items-center gap-1 font-mono-num text-[#F59E0B]" aria-label={`${hud.heroStars} star charges`}>
+                {[0, 1, 2].map((i) => (
+                  <Sparkles
+                    key={i}
+                    className={`h-3 w-3 ${i < hud.heroStars ? 'fill-[#F59E0B] text-[#F59E0B]' : 'text-white/25'}`}
+                  />
+                ))}
+              </span>
+            </div>
+          </div>
+
+          {/* Round Clock */}
+          <div className="flex shrink-0 flex-col items-center border-x border-white/15 px-3 text-center">
+            <span className="text-[10px] font-bold text-[#F59E0B]">R{hud.round}</span>
+            <span className="font-mono-num text-xl font-bold leading-none text-white sm:text-2xl">
+              {formatTimer(hud.roundTimeLeft)}
+            </span>
+          </div>
+
+          {/* Boss HP & State */}
+          <div className="min-w-0 flex-1">
+            <div className="flex items-baseline justify-between gap-2 text-[11px] font-bold">
+              <span className="font-mono-num text-[#DC2626]">
+                {hud.bossHp}/{hud.bossMaxHp}
+              </span>
+              <span className="truncate text-white">{opponent.name}</span>
+            </div>
+            <div className="mt-1 h-3 w-full overflow-hidden border border-white/30 bg-[#1F2430]">
+              <div
+                className="ml-auto h-full bg-[#DC2626] transition-all duration-100"
+                style={{width: `${bossPct}%`}}
+              />
+            </div>
+            <div className="mt-1 flex items-center justify-between text-[10px] text-white/75">
+              <span className="font-mono-num">KD {hud.bossKnockdowns}/3</span>
+              <span
+                className={`font-bold ${
+                  hud.bossStateLabel === 'STUNNED' || hud.bossStateLabel === 'OPEN!'
+                    ? 'text-[#F59E0B]'
+                    : hud.bossStateLabel === 'INCOMING'
+                      ? 'text-[#EF4444]'
+                      : 'text-white/70'
+                }`}
+              >
+                {hud.bossStateLabel}
+              </span>
+            </div>
+          </div>
+
+          {/* Combos, Mute & Pause */}
+          <div className="flex shrink-0 items-center gap-1.5">
+            <button
+              type="button"
+              onClick={toggleComboSheet}
+              aria-label="Show combo list"
+              className={`touch-btn flex h-9 w-9 items-center justify-center border text-white transition-colors ${
+                showComboSheet
+                  ? 'border-[#F59E0B] bg-[#F59E0B] text-[#10131A]'
+                  : 'border-white/25 bg-[#1C212D] hover:bg-[#2A3142]'
+              }`}
+            >
+              <ListChecks className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              onClick={onToggleMute}
+              aria-label={muted ? 'Unmute audio' : 'Mute audio'}
+              className="touch-btn flex h-9 w-9 items-center justify-center border border-white/25 bg-[#1C212D] text-white hover:bg-[#2A3142]"
+            >
+              {muted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
+            </button>
+            <button
+              type="button"
+              onClick={togglePause}
+              aria-label={paused ? 'Resume fight' : 'Pause fight'}
+              className="touch-btn flex h-9 w-9 items-center justify-center border border-white/25 bg-[#1C212D] text-white hover:bg-[#2A3142]"
+            >
+              {paused ? <Play className="h-4 w-4" /> : <Pause className="h-4 w-4" />}
+            </button>
+          </div>
+        </div>
+      </header>
+
+      {/* Main Ring Canvas + Gesture Surface */}
+      <div
+        ref={containerRef}
+        onPointerDown={handlePointerDown}
+        onPointerUp={handlePointerUp}
+        className="relative min-h-0 flex-1 touch-none overflow-hidden bg-[#10131A]"
+      >
+        <canvas ref={canvasRef} className="block h-full w-full" />
+
+        {/* Ultra-compact inline combo strip (keeps ring clear!) */}
+        {hud.comboCount > 0 && (
+          <div className="pointer-events-none absolute left-2.5 top-2 sm:left-4 sm:top-2.5">
+            <div className="flex items-center gap-2 bg-[#0C0E14]/75 px-2.5 py-1 text-[11px] font-bold text-white backdrop-blur-[2px]">
+              <span className="font-mono-num text-[#F59E0B]">{hud.comboCount} HIT</span>
+              <span className="text-white/35">·</span>
+              <span className="font-mono-num text-[#EF4444]">{hud.comboMultiplier.toFixed(2)}×</span>
+              {hud.comboNextHint && (
+                <>
+                  <span className="text-white/35">·</span>
+                  <span className="text-white/80">→ {hud.comboNextHint.label}</span>
+                </>
+              )}
+            </div>
+            <div className="h-[2px] w-full bg-white/15">
+              <div
+                className="h-full bg-[#F59E0B] transition-all duration-75"
+                style={{width: `${hud.comboWindowRatio * 100}%`}}
+              />
+            </div>
+          </div>
+        )}
+
+        {/* Transient Round Banner */}
+        {hud.roundBanner && !paused && (
+          <div className="pointer-events-none absolute inset-x-0 top-6 flex justify-center px-4">
+            <div className="border-2 border-[#10131A] bg-[#F59E0B] px-5 py-1.5 font-display text-3xl font-black tracking-tight text-[#10131A] manga-shadow-sm">
+              {hud.roundBanner}
+            </div>
+          </div>
+        )}
+
+        {/* Get Up Tap Progress Bar */}
+        {hud.knockdownTarget === 'hero' && (
+          <div className="pointer-events-none absolute inset-x-0 bottom-8 flex justify-center px-6">
+            <div className="w-full max-w-xs border-2 border-white bg-[#10131A]/90 p-3 text-center">
+              <p className="font-display text-2xl font-black text-[#F59E0B]">
+                TAP ANY BUTTON TO RISE ({hud.getupTaps}/{hud.getupNeeded})
+              </p>
+              <div className="mt-2 h-3 w-full bg-white/20">
+                <div
+                  className="h-full bg-[#F59E0B] transition-all"
+                  style={{width: `${Math.min(100, (hud.getupTaps / Math.max(1, hud.getupNeeded)) * 100)}%`}}
+                />
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Subtle desktop key hint */}
+        <p className="pointer-events-none absolute bottom-2 right-3 hidden text-[11px] font-medium text-white/55 lg:block">
+          Q Jab · E Cross · Z L Hook · X R Hook · Space Star · C Combos
+        </p>
+
+        {/* Combo Reference Sheet Overlay */}
+        {showComboSheet && (
+          <div className="absolute inset-0 z-30 flex items-center justify-center bg-black/75 p-4">
+            <div className="max-h-[90%] w-full max-w-lg overflow-y-auto border-2 border-[#F59E0B] bg-[#14171F] p-5 text-white manga-shadow">
+              <div className="flex items-start justify-between gap-4 border-b border-white/15 pb-3">
+                <div>
+                  <h2 className="font-display text-4xl font-black leading-none text-[#F59E0B]">
+                    Combo List
+                  </h2>
+                  <p className="mt-1 text-xs text-white/75">
+                    Chain punches cleanly within the amber bar for bonus damage &amp; Star charges.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={toggleComboSheet}
+                  aria-label="Close combo list"
+                  className="touch-btn flex h-9 w-9 shrink-0 items-center justify-center border border-white/30 bg-[#1C212D] text-white"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+              <p className="mt-4 text-[11px] font-bold uppercase tracking-wider text-[#F59E0B]">
+                Slip &amp; Strike Combos
+              </p>
+              <div className="mt-1 divide-y divide-white/10">
+                {SLIP_COMBOS.map((combo) => (
+                  <div key={combo.id} className="flex items-center justify-between gap-3 py-2">
+                    <div className="min-w-0">
+                      <p className="text-sm font-bold text-white">
+                        {combo.name}
+                        <span className="ml-2 text-xs font-normal text-white/60">
+                          {combo.difficulty}
+                        </span>
+                      </p>
+                      <p className="mt-0.5 text-xs font-semibold text-[#38BDF8]">
+                        {formatComboSequence(combo.sequence)}
+                      </p>
+                    </div>
+                    <div className="shrink-0 text-right font-mono-num">
+                      <p className="text-sm font-bold text-[#DC2626]">
+                        {combo.multiplier.toFixed(2)}×
+                      </p>
+                      {combo.bonusStars > 0 && (
+                        <p className="text-[10px] font-bold text-[#F59E0B]">+{combo.bonusStars} Star</p>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+              <p className="mt-4 text-[11px] font-bold uppercase tracking-wider text-[#F59E0B]">
+                Striking Combos
+              </p>
+              <div className="mt-1 divide-y divide-white/10">
+                {SIGNATURE_COMBOS.map((combo) => (
+                  <div key={combo.id} className="flex items-center justify-between gap-3 py-2">
+                    <div className="min-w-0">
+                      <p className="text-sm font-bold text-white">
+                        {combo.name}
+                        <span className="ml-2 text-xs font-normal text-white/60">
+                          {combo.difficulty}
+                        </span>
+                      </p>
+                      <p className="mt-0.5 text-xs font-semibold text-[#F59E0B]">
+                        {formatComboSequence(combo.sequence)}
+                      </p>
+                    </div>
+                    <div className="shrink-0 text-right font-mono-num">
+                      <p className="text-sm font-bold text-[#DC2626]">
+                        {combo.multiplier.toFixed(2)}×
+                      </p>
+                      {combo.bonusStars > 0 && (
+                        <p className="text-[10px] font-bold text-[#F59E0B]">+{combo.bonusStars} Star</p>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+              <button
+                type="button"
+                onClick={toggleComboSheet}
+                className="touch-btn mt-4 min-h-[44px] w-full border-2 border-[#10131A] bg-[#DC2626] text-sm font-bold text-white"
+              >
+                Resume Fight
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Pause Overlay */}
+        {paused && !showComboSheet && (
+          <div className="absolute inset-0 z-30 flex items-center justify-center bg-black/70 p-4">
+            <div className="w-full max-w-xs border-2 border-[#F59E0B] bg-[#14171F] p-6 text-center text-white manga-shadow">
+              <h2 className="font-display text-5xl font-black tracking-tight">PAUSED</h2>
+              <p className="mt-2 text-xs text-white/75">
+                Try <strong className="text-[#F59E0B]">Jab → Jab → Cross → L Hook</strong> for 2.25× damage &amp; +1 Star!
+              </p>
+              <div className="mt-5 flex flex-col gap-2.5">
+                <button
+                  type="button"
+                  onClick={togglePause}
+                  className="touch-btn inline-flex min-h-[46px] items-center justify-center gap-2 border-2 border-[#10131A] bg-[#DC2626] px-4 text-sm font-bold text-white"
+                >
+                  <Play className="h-4 w-4" />
+                  Resume Fight
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowComboSheet(true)}
+                  className="touch-btn inline-flex min-h-[44px] items-center justify-center gap-2 border-2 border-[#F59E0B] bg-[#1F2430] px-4 text-sm font-bold text-[#F59E0B]"
+                >
+                  <ListChecks className="h-4 w-4" />
+                  View Combos
+                </button>
+                <button
+                  type="button"
+                  onClick={onExit}
+                  className="touch-btn inline-flex min-h-[44px] items-center justify-center gap-2 border-2 border-white/25 bg-[#232836] px-4 text-sm font-bold text-white"
+                >
+                  <X className="h-4 w-4" />
+                  Leave Ring
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Ergonomic Android Thumb-Zone Control Deck */}
+      <div className="pb-safe shrink-0 border-t-2 border-white/15 bg-[#0C0E14] px-3 pt-2.5 sm:px-5">
+        <div className="mx-auto grid max-w-5xl grid-cols-2 items-end gap-3 sm:gap-6">
+          {/* Left Thumb: Dodge / Duck / Guard */}
+          <div className="grid grid-cols-3 gap-2">
+            <button
+              type="button"
+              onPointerDown={() => dispatchAction('DODGE_L')}
+              aria-label="Dodge Left"
+              className="touch-btn flex min-h-[54px] flex-col items-center justify-center gap-0.5 border-2 border-white/25 bg-[#1B2130] text-xs font-bold text-white active:scale-95 active:bg-[#F59E0B] active:text-[#10131A]"
+            >
+              <ArrowLeft className="h-5 w-5" />
+              <span className="text-[10px]">Left</span>
+            </button>
+            <button
+              type="button"
+              onPointerDown={() => dispatchAction('DUCK')}
+              aria-label="Duck"
+              className="touch-btn flex min-h-[54px] flex-col items-center justify-center gap-0.5 border-2 border-white/25 bg-[#1B2130] text-xs font-bold text-white active:scale-95 active:bg-[#F59E0B] active:text-[#10131A]"
+            >
+              <ArrowDown className="h-5 w-5" />
+              <span className="text-[10px]">Duck</span>
+            </button>
+            <button
+              type="button"
+              onPointerDown={() => dispatchAction('DODGE_R')}
+              aria-label="Dodge Right"
+              className="touch-btn flex min-h-[54px] flex-col items-center justify-center gap-0.5 border-2 border-white/25 bg-[#1B2130] text-xs font-bold text-white active:scale-95 active:bg-[#F59E0B] active:text-[#10131A]"
+            >
+              <ArrowRight className="h-5 w-5" />
+              <span className="text-[10px]">Right</span>
+            </button>
+            <button
+              type="button"
+              onPointerDown={() => dispatchAction('GUARD_START')}
+              onPointerUp={() => dispatchAction('GUARD_END')}
+              onPointerLeave={() => dispatchAction('GUARD_END')}
+              onPointerCancel={() => dispatchAction('GUARD_END')}
+              className="touch-btn col-span-3 flex min-h-[46px] items-center justify-center gap-2 border-2 border-white/25 bg-[#161B26] text-xs font-bold text-white/90 active:bg-[#334155]"
+            >
+              <Shield className="h-4 w-4" aria-hidden="true" />
+              Hold Guard
+            </button>
+          </div>
+
+          {/* Right Thumb: Jab / Cross / L Hook / R Hook + Star Uppercut */}
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onPointerDown={() => dispatchAction('PUNCH_HL')}
+              className={`touch-btn flex min-h-[50px] flex-col items-center justify-center border-2 px-2 transition-transform active:scale-95 active:bg-[#B91C1C] ${
+                nextKey === 'HL'
+                  ? 'border-[#F59E0B] bg-[#DC2626] ring-2 ring-[#F59E0B]/70'
+                  : 'border-[#10131A] bg-[#DC2626]'
+              } text-white`}
+            >
+              <span className="text-xs font-black leading-none">Jab</span>
+              <span className="mt-0.5 text-[9px] font-medium text-white/80">Head L</span>
+            </button>
+            <button
+              type="button"
+              onPointerDown={() => dispatchAction('PUNCH_HR')}
+              className={`touch-btn flex min-h-[50px] flex-col items-center justify-center border-2 px-2 transition-transform active:scale-95 active:bg-[#B91C1C] ${
+                nextKey === 'HR'
+                  ? 'border-[#F59E0B] bg-[#DC2626] ring-2 ring-[#F59E0B]/70'
+                  : 'border-[#10131A] bg-[#DC2626]'
+              } text-white`}
+            >
+              <span className="text-xs font-black leading-none">Cross</span>
+              <span className="mt-0.5 text-[9px] font-medium text-white/80">Head R</span>
+            </button>
+            <button
+              type="button"
+              onPointerDown={() => dispatchAction('PUNCH_BL')}
+              className={`touch-btn flex min-h-[48px] flex-col items-center justify-center border-2 px-2 transition-transform active:scale-95 active:bg-[#DC2626] ${
+                nextKey === 'BL'
+                  ? 'border-[#F59E0B] bg-[#3B1D28] ring-2 ring-[#F59E0B]/70'
+                  : 'border-white/25 bg-[#2A1D24]'
+              } text-white`}
+            >
+              <span className="text-xs font-black leading-none">L Hook</span>
+              <span className="mt-0.5 text-[9px] font-medium text-white/70">Body L</span>
+            </button>
+            <button
+              type="button"
+              onPointerDown={() => dispatchAction('PUNCH_BR')}
+              className={`touch-btn flex min-h-[48px] flex-col items-center justify-center border-2 px-2 transition-transform active:scale-95 active:bg-[#DC2626] ${
+                nextKey === 'BR'
+                  ? 'border-[#F59E0B] bg-[#3B1D28] ring-2 ring-[#F59E0B]/70'
+                  : 'border-white/25 bg-[#2A1D24]'
+              } text-white`}
+            >
+              <span className="text-xs font-black leading-none">R Hook</span>
+              <span className="mt-0.5 text-[9px] font-medium text-white/70">Body R</span>
+            </button>
+            <button
+              type="button"
+              onPointerDown={() => dispatchAction('STAR_UPPER')}
+              disabled={hud.heroStars <= 0}
+              className={`touch-btn col-span-2 flex min-h-[44px] items-center justify-center gap-2 border-2 px-3 text-xs font-black transition-all ${
+                hud.heroStars > 0
+                  ? nextKey === 'STAR'
+                    ? 'animate-star-pulse border-white bg-[#F59E0B] text-[#10131A] ring-2 ring-[#F59E0B]'
+                    : 'animate-star-pulse border-[#10131A] bg-[#F59E0B] text-[#10131A]'
+                  : 'border-[#10131A] bg-[#181C26] text-white/35'
+              }`}
+            >
+              <Sparkles className="h-4 w-4" aria-hidden="true" />
+              {hud.heroStars > 0 ? `Star Uppercut (${hud.heroStars})` : 'Star Uppercut (0/3)'}
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
