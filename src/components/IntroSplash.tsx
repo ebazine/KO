@@ -1,6 +1,7 @@
 import {ArrowRight, Star} from 'lucide-react';
 import {DIFFICULTY_TIERS, getOpponentTierLabel} from '../game/difficulty';
 import {getCircuitMeta} from '../game/roster';
+import {getOpponentFightStyle} from '../game/styles';
 import type {BoxerProfile, DifficultyTier, Opponent} from '../game/types';
 import {BossPortrait, HeroPreviewCanvas} from './BossPortrait';
 
@@ -22,6 +23,7 @@ export function IntroSplash({
   onBack,
 }: IntroSplashProps) {
   const circuit = getCircuitMeta(opponent.circuit);
+  const fightStyle = getOpponentFightStyle(opponent);
 
   return (
     <div className="mx-auto flex min-h-[calc(100dvh-76px)] w-full max-w-6xl flex-col justify-center px-4 py-8 sm:px-6 lg:px-8">
@@ -88,7 +90,13 @@ export function IntroSplash({
                   {getOpponentTierLabel(opponent.difficulty)}
                 </span>
               </div>
-              <p className="mt-3 text-xs leading-relaxed text-white/80">
+              <p className="mt-3 text-xs font-bold" style={{color: fightStyle.accentColor}}>
+                Style: {fightStyle.label}
+              </p>
+              <p className="mt-1.5 text-xs leading-relaxed text-white/80">
+                <strong className="text-[#F59E0B]">Game Plan:</strong> {fightStyle.strategyTip}
+              </p>
+              <p className="mt-1.5 text-xs leading-relaxed text-white/75">
                 <strong className="text-[#F59E0B]">Corner Tip:</strong> {opponent.tellHint}
               </p>
             </div>

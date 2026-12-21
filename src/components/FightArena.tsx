@@ -11,7 +11,7 @@ import {
   VolumeX,
   X,
 } from 'lucide-react';
-import {useCallback, useEffect, useRef, useState} from 'react';
+import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {soundEngine} from '../game/audio';
 import {
   COMBO_WINDOW_SEC,
@@ -47,6 +47,7 @@ import {
   type SmearArc,
 } from '../game/renderer';
 import {getCircuitMeta} from '../game/roster';
+import {getOpponentFightStyle} from '../game/styles';
 import type {
   AttackPattern,
   BoxerProfile,
@@ -54,6 +55,8 @@ import type {
   DifficultyTier,
   FightResult,
   HudSnapshot,
+  JudgeRoundCard,
+  JudgeTotalCard,
   Opponent,
 } from '../game/types';
 
@@ -131,6 +134,8 @@ interface EngineState {
   knockdownCount: number;
   knockdownTimer: number;
   bossRiseAt: number;
+  koFallType: 'canvas' | 'ropes';
+  koFallSide: -1 | 1;
   getupTaps: number;
   getupNeeded: number;
 
@@ -164,6 +169,8 @@ interface EngineState {
   starCutIn: number;
   finishHimActive: boolean;
   finishHimTimer: number;
+  finishHimDuration: number;
+  finishHimPulseFreq: number;
   finishHimIntensity: number;
   brutalKoActive: boolean;
   brutalKoTimer: number;
@@ -191,9 +198,80 @@ interface EngineState {
   replayTimer: number;
   replayShot: number;
   replayImpactPlayed: boolean[];
+  roundHeroDmg: number;
+  roundBossDmg: number;
+  roundHeroCounters: number;
+  judgeCards: JudgeRoundCard[];
+  refShiftX: number;
   particles: Particle[];
   callouts: ComicCallout[];
   smears: SmearArc[];
+}
+
+function scoreRoundCard(
+  round: number,
+  heroDmg: number,
+  bossDmg: number,
+  heroCounters: number,
+  bossKds: number,
+  heroKds: number,
+): JudgeRoundCard {
+  const heroEff = heroDmg + heroCounters * 12 + bossKds * 42;
+  const bossEff = bossDmg + heroKds * 42;
+  if (Math.abs(heroEff - bossEff) < 6 && bossKds === heroKds) {
+    return {round, hero: 10, boss: 10};
+  }
+  const heroWon = heroEff >= bossEff;
+  const diffGap = Math.abs(heroEff - bossEff);
+  const dominantBonus = diffGap > 85 ? 1 : 0;
+  if (heroWon) {
+    const bossPts = Math.max(7, 9 - bossKds - dominantBonus);
+    return {round, hero: 10, boss: bossPts};
+  }
+  const heroPts = Math.max(7, 9 - heroKds - dominantBonus);
+  return {round, hero: heroPts, boss: 10};
+}
+
+function computeJudgeTotals(
+  cards: JudgeRoundCard[],
+  heroHpRatio: number,
+  bossHpRatio: number,
+): {totals: JudgeTotalCard[]; decisionType: FightResult['decisionType']; heroWins: boolean} {
+  const baseHero = cards.reduce((sum, c) => sum + c.hero, 0);
+  const baseBoss = cards.reduce((sum, c) => sum + c.boss, 0);
+  const closeBout = Math.abs(baseHero - baseBoss) <= 1;
+  const totals: JudgeTotalCard[] = [
+    {judge: 'Sato', hero: baseHero, boss: baseBoss},
+    {
+      judge: 'Morales',
+      hero: baseHero + (closeBout ? (heroHpRatio >= bossHpRatio ? 1 : 0) : 0),
+      boss: baseBoss + (closeBout ? (heroHpRatio < bossHpRatio ? 1 : 0) : 0),
+    },
+    {
+      judge: 'Reed',
+      hero: baseHero + (closeBout ? (heroHpRatio > bossHpRatio + 0.08 ? 0 : -1) : 0),
+      boss: baseBoss,
+    },
+  ].map((j) => ({
+    ...j,
+    hero: Math.max(cards.length * 7, Math.min(cards.length * 10, j.hero)),
+    boss: Math.max(cards.length * 7, Math.min(cards.length * 10, j.boss)),
+  }));
+
+  let hVotes = 0;
+  let bVotes = 0;
+  totals.forEach((j) => {
+    if (j.hero > j.boss) hVotes += 1;
+    else if (j.boss > j.hero) bVotes += 1;
+  });
+
+  if (hVotes === 3) return {totals, decisionType: 'UNANIMOUS', heroWins: true};
+  if (bVotes === 3) return {totals, decisionType: 'UNANIMOUS', heroWins: false};
+  if (hVotes === 2 && bVotes === 1) return {totals, decisionType: 'SPLIT', heroWins: true};
+  if (bVotes === 2 && hVotes === 1) return {totals, decisionType: 'SPLIT', heroWins: false};
+  if (hVotes === 2) return {totals, decisionType: 'MAJORITY', heroWins: true};
+  if (bVotes === 2) return {totals, decisionType: 'MAJORITY', heroWins: false};
+  return {totals, decisionType: 'DRAW', heroWins: heroHpRatio >= bossHpRatio};
 }
 
 function makeEngine(
@@ -255,6 +333,8 @@ function makeEngine(
     knockdownCount: 0,
     knockdownTimer: 0,
     bossRiseAt: 5,
+    koFallType: 'canvas',
+    koFallSide: 1,
     getupTaps: 0,
     getupNeeded: 7,
 
@@ -288,6 +368,8 @@ function makeEngine(
     starCutIn: 0,
     finishHimActive: false,
     finishHimTimer: 0,
+    finishHimDuration: 2.05,
+    finishHimPulseFreq: 1.45,
     finishHimIntensity: 0,
     brutalKoActive: false,
     brutalKoTimer: 0,
@@ -315,6 +397,11 @@ function makeEngine(
     replayTimer: 0,
     replayShot: 0,
     replayImpactPlayed: [],
+    roundHeroDmg: 0,
+    roundBossDmg: 0,
+    roundHeroCounters: 0,
+    judgeCards: [],
+    refShiftX: 0,
     particles: [],
     callouts: [],
     smears: [],
@@ -358,6 +445,7 @@ export function FightArena({
 }: FightArenaProps) {
   const circuit = getCircuitMeta(opponent.circuit);
   const diff = getDifficultyConfig(difficultyTier);
+  const style = useMemo(() => getOpponentFightStyle(opponent), [opponent]);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<EngineState>(makeEngine(boxer, opponent, difficultyTier));
@@ -493,6 +581,10 @@ export function FightArena({
       entry: Omit<RecordedPunch, 'id' | 'label' | 'splatCount'>,
     ) => {
       e.punchSeqCounter += 1;
+      if (entry.phase === 'standing') {
+        e.roundHeroDmg += entry.damage;
+        if (entry.isCounter) e.roundHeroCounters += 1;
+      }
       e.punchHistory.push({
         ...entry,
         id: e.punchSeqCounter,
@@ -517,7 +609,7 @@ export function FightArena({
       e.bossPose = 'GETUP';
       e.bossPoseTimer = 0;
       e.bossPoseDur = 0.72;
-      e.bossHp = Math.round(e.bossMaxHp * Math.min(0.45, 0.28 + diff.hpMul * 0.045));
+      e.bossHp = Math.round(e.bossMaxHp * Math.min(0.5, 0.32 + diff.hpMul * 0.055));
       e.bossInStunChain = false;
       e.bossNextAttackTimer = Math.max(0.42, 0.88 * diff.delayMul);
       e.heroPose = 'IDLE';
@@ -545,9 +637,9 @@ export function FightArena({
       e.gpMaxHits = 5;
       e.gpLastHand = 'right';
       e.gpLastMove = 'HR';
-      e.gpEscapeProgress = 0.12;
+      e.gpEscapeProgress = 0.22;
       e.gpStrikeT = 0;
-      e.gpCooldown = 0.08;
+      e.gpCooldown = 0.1;
       e.gpHeadSnapX = 0;
       e.gpHeadSnapY = 0;
       e.gpHeadTilt = 0;
@@ -592,9 +684,9 @@ export function FightArena({
       e.gpLastHand = hand;
       e.gpLastMove = move;
       e.gpStrikeT = 0.02;
-      e.gpCooldown = isFinal ? 99 : 0.14;
+      e.gpCooldown = isFinal ? 99 : 0.16;
       // Push villain escape meter back down on every real punch you land!
-      const pushback = isStarMove ? 0.48 : isHook ? 0.38 : 0.32;
+      const pushback = isStarMove ? 0.34 : isHook ? 0.25 : 0.2;
       e.gpEscapeProgress = Math.max(0, e.gpEscapeProgress - pushback);
       e.gpHeadSnapX = isFinal ? 0 : dir * (isHook ? 1.25 : 0.95);
       e.gpHeadSnapY = isFinal ? 0.85 : isHook ? 0.28 : 0.42;
@@ -755,6 +847,26 @@ export function FightArena({
       if (victory) soundEngine.victory();
       else soundEngine.knockdown();
 
+      // Include current in-progress round card for the official scorecard
+      const finalCards = [...e.judgeCards];
+      if (!finalCards.some((c) => c.round === e.round)) {
+        finalCards.push(
+          scoreRoundCard(
+            e.round,
+            e.roundHeroDmg,
+            e.roundBossDmg,
+            e.roundHeroCounters,
+            e.bossRoundKnockdowns,
+            e.heroRoundKnockdowns,
+          ),
+        );
+      }
+      const judgeOutcome = computeJudgeTotals(
+        finalCards,
+        e.heroHp / Math.max(1, e.heroMaxHp),
+        e.bossHp / Math.max(1, e.bossMaxHp),
+      );
+
       onFinish({
         opponentId: opponent.id,
         victory,
@@ -770,6 +882,9 @@ export function FightArena({
         grade,
         isNewBest: false,
         score: Math.max(0, Math.round(score * diff.scoreMul)),
+        judgeCards: finalCards,
+        judgeTotals: judgeOutcome.totals,
+        decisionType: method === 'DECISION' ? judgeOutcome.decisionType : undefined,
       });
     },
     [diff.scoreMul, onFinish, opponent.id],
@@ -1110,7 +1225,7 @@ export function FightArena({
               e.bossPose = 'GETUP';
               e.bossPoseTimer = 0;
               e.bossPoseDur = 0.72;
-              e.bossHp = Math.round(e.bossMaxHp * Math.min(0.42, 0.25 + diff.hpMul * 0.04));
+              e.bossHp = Math.round(e.bossMaxHp * Math.min(0.5, 0.32 + diff.hpMul * 0.055));
               e.bossInStunChain = false;
               e.bossNextAttackTimer = Math.max(0.45, 0.9 * diff.delayMul);
               e.roundBanner = 'HE RECOVERED — KEEP FIGHTING!';
@@ -1134,7 +1249,7 @@ export function FightArena({
             }
             if (!e.gpFinisherDone) {
               // Villain fights back and tries to shove you off if you stop punching!
-              const escapeRate = 0.16 + diff.hpMul * 0.095;
+              const escapeRate = 0.26 + diff.hpMul * 0.14;
               e.gpEscapeProgress = Math.min(1, e.gpEscapeProgress + dt * escapeRate);
               if (e.gpEscapeProgress >= 1) {
                 escapeFromGroundAndPound(e);
@@ -1243,15 +1358,31 @@ export function FightArena({
             }
 
             if (e.roundTimeLeft <= 0) {
+              const card = scoreRoundCard(
+                e.round,
+                e.roundHeroDmg,
+                e.roundBossDmg,
+                e.roundHeroCounters,
+                e.bossRoundKnockdowns,
+                e.heroRoundKnockdowns,
+              );
+              e.judgeCards.push(card);
+
               if (e.round >= MAX_ROUNDS) {
-                const heroRatio = e.heroHp / e.heroMaxHp;
-                const bossRatio = e.bossHp / e.bossMaxHp;
-                finishBout(e, heroRatio >= bossRatio, heroRatio >= bossRatio ? 'DECISION' : 'DEFEAT');
+                const outcome = computeJudgeTotals(
+                  e.judgeCards,
+                  e.heroHp / Math.max(1, e.heroMaxHp),
+                  e.bossHp / Math.max(1, e.bossMaxHp),
+                );
+                finishBout(e, outcome.heroWins, outcome.heroWins ? 'DECISION' : 'DEFEAT');
               } else {
                 e.round += 1;
                 e.roundTimeLeft = ROUND_DURATION_SEC;
                 e.heroRoundKnockdowns = 0;
                 e.bossRoundKnockdowns = 0;
+                e.roundHeroDmg = 0;
+                e.roundBossDmg = 0;
+                e.roundHeroCounters = 0;
                 e.heroHp = Math.min(e.heroMaxHp, e.heroHp + Math.round(e.heroMaxHp * 0.28));
                 e.bossHp = Math.min(e.bossMaxHp, e.bossHp + Math.round(e.bossMaxHp * 0.16));
                 e.heroStamina = e.heroMaxStamina;
@@ -1261,8 +1392,8 @@ export function FightArena({
                 e.bossPoseTimer = 0;
                 e.bossPoseDur = 1.1;
                 e.bossNextAttackTimer = 1.3;
-                e.roundBanner = `ROUND ${e.round} — FIGHT!`;
-                e.roundBannerTimer = 1.6;
+                e.roundBanner = `JUDGE: ${card.hero}-${card.boss} · ROUND ${e.round}!`;
+                e.roundBannerTimer = 1.9;
                 soundEngine.bell(2);
               }
             }
@@ -1322,22 +1453,49 @@ export function FightArena({
                     e.bossActivePattern.glintTiming - 0.12;
 
                 if (e.finishHimActive) {
-                  // Final punch knocks the villain flat -> smash straight into overhead Ground-and-Pound!
-                  if (isStar) e.starsUsed += 1;
-                  recordPunch(e, {
-                    phase: 'standing',
-                    move,
-                    zone: isHead ? 'head' : 'body',
-                    side: isStar ? 'center' : hitSide,
-                    damage: isStar ? 42 : 24,
-                    comboStep: Math.max(1, e.comboCount + 1),
-                    isCounter: false,
-                    isFinisher: false,
-                    headSnapX: hitSide === 'left' ? 1 : -1,
-                    headSnapY: 0.45,
-                    hitsAtTime: 0,
-                  });
-                  enterGroundAndPound(e);
+                  // Timed sweet-spot execution: must strike when the shrinking ring hits gold!
+                  const elapsed = Math.max(0, e.finishHimDuration - e.finishHimTimer);
+                  const phase = (elapsed * e.finishHimPulseFreq) % 1;
+                  const sweetStart = isStar ? 0.48 : 0.6;
+                  const sweetEnd = isStar ? 0.96 : 0.9;
+                  const hitSweetSpot = phase >= sweetStart && phase <= sweetEnd;
+
+                  if (hitSweetSpot) {
+                    if (isStar) e.starsUsed += 1;
+                    recordPunch(e, {
+                      phase: 'standing',
+                      move,
+                      zone: isHead ? 'head' : 'body',
+                      side: isStar ? 'center' : hitSide,
+                      damage: isStar ? 42 : 24,
+                      comboStep: Math.max(1, e.comboCount + 1),
+                      isCounter: false,
+                      isFinisher: false,
+                      headSnapX: hitSide === 'left' ? 1 : -1,
+                      headSnapY: 0.45,
+                      hitsAtTime: 0,
+                    });
+                    enterGroundAndPound(e);
+                  } else {
+                    // Mistimed swing drains time off the tight daze window!
+                    e.finishHimTimer = Math.max(0.01, e.finishHimTimer - 0.36);
+                    e.heroStamina = Math.max(0, e.heroStamina - 2);
+                    e.hitStop = 0.04;
+                    e.shakeMag = reducedMotion ? 0 : 10;
+                    e.flashAlpha = reducedMotion ? 0.06 : 0.22;
+                    e.flashColor = '#F59E0B';
+                    soundEngine.blocked();
+                    spawnBurst(e, 0.5, 0.36, 6, '#94A3B8', 'spark');
+                    spawnCallout(
+                      e,
+                      phase < sweetStart ? 'EARLY!' : 'LATE!',
+                      0.5,
+                      0.26,
+                      '#10131A',
+                      '#F59E0B',
+                      1.15,
+                    );
+                  }
                 } else if (isStar) {
                   const starsSpent = e.heroStars;
                   const priorHits = e.comboCount;
@@ -1424,7 +1582,8 @@ export function FightArena({
                 } else if (bossCounterWindow) {
                   const completed = registerComboHit(e, move);
                   const comboMul = e.comboMultiplier;
-                  const dmg = Math.round(18 * powerMul * comboMul);
+                  const bodyMul = !isHead ? style.bodyVulnMul : 1;
+                  const dmg = Math.round(18 * powerMul * comboMul * bodyMul);
                   e.bossHp = Math.max(0, e.bossHp - dmg);
                   recordPunch(e, {
                     phase: 'standing',
@@ -1441,7 +1600,7 @@ export function FightArena({
                   });
                   e.bossPose = 'STUNNED';
                   e.bossPoseTimer = 0;
-                  e.bossPoseDur = 2.25 + (completed?.stunExtendSec ?? 0);
+                  e.bossPoseDur = 2.25 + style.stunExtendBonus + (completed?.stunExtendSec ?? 0);
                   e.bossStunHitsLeft = Math.max(5, opponent.counterHitsAllowed + 2);
                   e.bossInStunChain = true;
                   e.bossActivePattern = null;
@@ -1472,7 +1631,8 @@ export function FightArena({
                   const completed = registerComboHit(e, move);
                   const comboMul = e.comboMultiplier;
                   const baseMoveDmg = move === 'HL' ? 10 : move === 'HR' ? 11.5 : 12.5;
-                  const dmg = Math.round(baseMoveDmg * powerMul * comboMul);
+                  const bodyMul = !isHead ? style.bodyVulnMul : 1;
+                  const dmg = Math.round(baseMoveDmg * powerMul * comboMul * bodyMul);
                   e.bossHp = Math.max(0, e.bossHp - dmg);
                   recordPunch(e, {
                     phase: 'standing',
@@ -1493,7 +1653,7 @@ export function FightArena({
                   if (wasRecovery) {
                     e.bossPose = 'STUNNED';
                     e.bossPoseTimer = 0;
-                    e.bossPoseDur = 2.25 + (completed?.stunExtendSec ?? 0);
+                    e.bossPoseDur = 2.25 + style.stunExtendBonus + (completed?.stunExtendSec ?? 0);
                     e.bossStunHitsLeft = Math.max(5, opponent.counterHitsAllowed + 2);
                     e.bossInStunChain = true;
                     e.heroStars = Math.min(3, e.heroStars + 1);
@@ -1534,7 +1694,10 @@ export function FightArena({
                     } else if (e.bossStunHitsLeft <= 0) {
                       e.bossPose = 'IDLE';
                       e.bossInStunChain = false;
-                      e.bossNextAttackTimer = Math.max(0.24, (opponent.attackDelayMin * diff.delayMul) / 1000);
+                      e.bossNextAttackTimer = Math.max(
+                        0.24,
+                        (opponent.attackDelayMin * diff.delayMul * style.delayMul) / 1000,
+                      );
                       spawnCallout(e, isHead ? 'BAM!' : 'THUD!', 0.5 + (hitSide === 'left' ? -0.1 : 0.1), 0.38, '#FFFFFF', '#DC2626', 0.96);
                     } else {
                       e.bossPose = 'HIT';
@@ -1639,13 +1802,16 @@ export function FightArena({
                     const spamBonus = e.repeatMoveCount >= 2 ? 0.2 : 0;
                     const streakDefense = e.bossNeutralHits >= 2 ? 0.22 : e.bossNeutralHits === 1 ? 0.08 : 0;
                     const dodgeChance = Math.min(
-                      0.72,
+                      0.78,
                       (0.11 + opponent.difficulty * 0.044 + spamBonus + streakDefense * 0.65) *
-                        diff.dodgeMul,
+                        diff.dodgeMul *
+                        style.dodgeMul,
                     );
                     const blockChance = Math.min(
                       0.94 - Math.min(0.45, dodgeChance * 0.5),
-                      (opponent.guardChance + spamBonus * 0.75 + streakDefense) * diff.guardMul,
+                      (opponent.guardChance + spamBonus * 0.75 + streakDefense) *
+                        diff.guardMul *
+                        style.guardMul,
                     );
                     const roll = Math.random();
 
@@ -1711,7 +1877,8 @@ export function FightArena({
                       const completed = registerComboHit(e, move);
                       const comboMul = e.comboMultiplier;
                       const chipBase = move === 'HL' ? 6.5 : move === 'HR' ? 7.5 : 8.5;
-                      const chip = Math.round(chipBase * powerMul * comboMul);
+                      const bodyMul = !isHead ? style.bodyVulnMul : 1;
+                      const chip = Math.round(chipBase * powerMul * comboMul * bodyMul);
                       e.bossHp = Math.max(0, e.bossHp - chip);
                       recordPunch(e, {
                         phase: 'standing',
@@ -1755,11 +1922,40 @@ export function FightArena({
                   const wasComboUpperKO = isStar && e.comboCount >= 3;
                   const isFinalVictoryBlow = e.bossRoundKnockdowns >= 2 || wasComboUpperKO;
 
+                  const isSideHit = !isStar && (hitSide === 'left' || hitSide === 'right');
+                  const fallSide: -1 | 1 = hitSide === 'left' ? 1 : hitSide === 'right' ? -1 : Math.random() < 0.5 ? -1 : 1;
+                  const fallType: 'canvas' | 'ropes' =
+                    isStar ? 'canvas' : isSideHit && Math.random() < 0.68 ? 'ropes' : 'canvas';
+                  e.koFallType = fallType;
+                  e.koFallSide = fallSide;
+
                   if (isFinalVictoryBlow) {
-                    // Enter Mortal-Kombat-style "FINISH HIM!" daze so the player delivers the brutal final punch!
+                    // Tight, high-tension timed "FINISH HIM!" window scaled by difficulty!
+                    const dazeDur =
+                      difficultyTier === 'easy'
+                        ? 2.45
+                        : difficultyTier === 'normal'
+                          ? 2.05
+                          : difficultyTier === 'hard'
+                            ? 1.75
+                            : difficultyTier === 'very-hard'
+                              ? 1.55
+                              : 1.35;
+                    const pulseFreq =
+                      difficultyTier === 'easy'
+                        ? 1.25
+                        : difficultyTier === 'normal'
+                          ? 1.45
+                          : difficultyTier === 'hard'
+                            ? 1.65
+                            : difficultyTier === 'very-hard'
+                              ? 1.82
+                              : 2.0;
                     e.bossHp = 1;
                     e.finishHimActive = true;
-                    e.finishHimTimer = 4.6;
+                    e.finishHimDuration = dazeDur;
+                    e.finishHimTimer = dazeDur;
+                    e.finishHimPulseFreq = pulseFreq;
                     e.bossPose = 'DIZZY_FINISH';
                     e.bossPoseTimer = 0;
                     e.bossPoseDur = 5.0;
@@ -1785,12 +1981,12 @@ export function FightArena({
                     e.bossRoundKnockdowns += 1;
                     e.bossPose = 'KNOCKDOWN';
                     e.bossPoseTimer = 0;
-                    e.bossPoseDur = 0.7;
+                    e.bossPoseDur = 0.78;
                     e.knockdownCount = 0;
                     e.knockdownTimer = 0;
                     e.bossRiseAt = Math.min(
                       9,
-                      Math.floor(opponent.knockdownRecoveryBase + e.bossKnockdowns * 1.4),
+                      Math.floor(opponent.knockdownRecoveryBase + e.bossKnockdowns * 1.4 + style.kdResistBonus),
                     );
                     e.flashAlpha = reducedMotion ? 0.1 : 0.45;
                     e.flashColor = '#FFFFFF';
@@ -1798,7 +1994,15 @@ export function FightArena({
                     e.speedLineIntensity = 1;
                     e.speedLineColor = '#DC2626';
                     soundEngine.knockdown();
-                    spawnCallout(e, 'DOWN!!', 0.5, 0.36, '#FFFFFF', '#DC2626', 1.4);
+                    spawnCallout(
+                      e,
+                      fallType === 'ropes' ? 'ON THE ROPES!' : 'DOWN!!',
+                      0.5 + (fallType === 'ropes' ? fallSide * 0.12 : 0),
+                      0.36,
+                      '#FFFFFF',
+                      '#DC2626',
+                      1.32,
+                    );
                   }
                 }
               }
@@ -1833,19 +2037,27 @@ export function FightArena({
               if (e.bossPose === 'IDLE') {
                 e.bossNextAttackTimer -= dt;
                 if (e.bossNextAttackTimer <= 0) {
-                  const pat =
-                    opponent.patterns[Math.floor(Math.random() * opponent.patterns.length)];
-                  e.bossActivePattern = pat;
-                  e.bossStrikeApplied = false;
-                  e.bossGlintSoundPlayed = false;
-                  if (Math.random() < Math.min(0.75, pat.feintChance * diff.feintMul)) {
-                    e.bossPose = 'FEINT';
+                  if (style.tauntChance > 0 && Math.random() < style.tauntChance) {
+                    e.bossPose = 'TAUNT';
                     e.bossPoseTimer = 0;
-                    e.bossPoseDur = 0.28;
+                    e.bossPoseDur = 0.85;
+                    e.bossNextAttackTimer = Math.max(0.35, 0.75 * diff.delayMul * style.delayMul);
+                    spawnCallout(e, 'COME ON!', 0.5, 0.31, '#10131A', style.accentColor, 0.92);
                   } else {
-                    e.bossPose = 'WINDUP';
-                    e.bossPoseTimer = 0;
-                    e.bossPoseDur = Math.max(0.26, (pat.windupMs * diff.windupMul) / 1000);
+                    const pat =
+                      opponent.patterns[Math.floor(Math.random() * opponent.patterns.length)];
+                    e.bossActivePattern = pat;
+                    e.bossStrikeApplied = false;
+                    e.bossGlintSoundPlayed = false;
+                    if (Math.random() < Math.min(0.82, pat.feintChance * diff.feintMul * style.feintMul)) {
+                      e.bossPose = 'FEINT';
+                      e.bossPoseTimer = 0;
+                      e.bossPoseDur = 0.28;
+                    } else {
+                      e.bossPose = 'WINDUP';
+                      e.bossPoseTimer = 0;
+                      e.bossPoseDur = Math.max(0.26, (pat.windupMs * diff.windupMul) / 1000);
+                    }
                   }
                 }
               } else if (e.bossPose === 'TAUNT') {
@@ -1920,16 +2132,24 @@ export function FightArena({
                     e.speedLineIntensity = 0.45;
                     e.speedLineColor = '#F59E0B';
                   } else if (e.heroPose === 'GUARD' && pat.kind !== 'overhead') {
-                    const chip = Math.max(3, Math.round(pat.damage * diff.heroDamageTakenMul * 0.25));
+                    const chip = Math.max(
+                      3,
+                      Math.round(pat.damage * diff.heroDamageTakenMul * style.damageMul * 0.25),
+                    );
                     e.heroHp = Math.max(0, e.heroHp - chip);
-                    e.heroStamina = Math.max(0, e.heroStamina - 2);
+                    e.roundBossDmg += chip;
+                    e.heroStamina = Math.max(0, e.heroStamina - (2 + style.guardDrainBonus));
                     if (e.heroStamina <= 0) e.heroFatigued = true;
                     e.shakeMag = reducedMotion ? 0 : 6;
                     soundEngine.blocked();
                     spawnCallout(e, 'GUARD!', 0.5, 0.66, '#FFFFFF', '#334155', 0.88);
                   } else {
-                    const scaledDmg = Math.max(4, Math.round(pat.damage * diff.heroDamageTakenMul));
+                    const scaledDmg = Math.max(
+                      4,
+                      Math.round(pat.damage * diff.heroDamageTakenMul * style.damageMul),
+                    );
                     e.heroHp = Math.max(0, e.heroHp - scaledDmg);
+                    e.roundBossDmg += scaledDmg;
                     e.heroPose = 'HIT';
                     e.heroPoseTimer = 0;
                     e.heroPoseDur = 0.34;
@@ -1978,7 +2198,8 @@ export function FightArena({
                     0.22,
                     ((opponent.attackDelayMin +
                       Math.random() * (opponent.attackDelayMax - opponent.attackDelayMin)) *
-                      diff.delayMul) /
+                      diff.delayMul *
+                      style.delayMul) /
                       1000,
                   );
                 }
@@ -1996,7 +2217,8 @@ export function FightArena({
                       0.22,
                       ((opponent.attackDelayMin +
                         Math.random() * (opponent.attackDelayMax - opponent.attackDelayMin)) *
-                        diff.delayMul) /
+                        diff.delayMul *
+                        style.delayMul) /
                         1000,
                     );
                   }
@@ -2032,6 +2254,20 @@ export function FightArena({
           pat !== null &&
           e.bossPoseTimer / Math.max(0.01, e.bossPoseDur) >= pat.glintTiming;
 
+        const targetRefShift =
+          e.heroSlipLean === 'left' ? 18 : e.heroSlipLean === 'right' ? -18 : e.bossHitSide === 'left' ? 14 : e.bossHitSide === 'right' ? -14 : 0;
+        e.refShiftX += (targetRefShift - e.refShiftX) * Math.min(1, rawDt * 4.5);
+        const refPose: RenderState['refPose'] =
+          e.finishHimActive || e.brutalKoActive
+            ? 'WAVE_OFF'
+            : e.knockdownTarget !== null
+              ? 'COUNT'
+              : e.roundBannerTimer > 0.3 && e.bossPose === 'TAUNT'
+                ? 'STEP_IN'
+                : e.bossPose === 'STUNNED' || e.comboCount >= 3 || e.hitStop > 0
+                  ? 'REACT'
+                  : 'IDLE';
+
         const renderState: RenderState = {
           time: e.time,
           heroPose: e.heroPose,
@@ -2061,10 +2297,28 @@ export function FightArena({
           starCutIn: e.starCutIn,
           finishHimIntensity: e.finishHimIntensity,
           finishHimBanner: e.finishHimActive,
+          finishHimRatio: e.finishHimActive
+            ? Math.max(0, Math.min(1, e.finishHimTimer / Math.max(0.1, e.finishHimDuration)))
+            : 0,
+          finishHimRingPhase: e.finishHimActive
+            ? ((e.finishHimDuration - e.finishHimTimer) * e.finishHimPulseFreq) % 1
+            : 0,
+          finishHimInSweetSpot: e.finishHimActive
+            ? (() => {
+                const ph = ((e.finishHimDuration - e.finishHimTimer) * e.finishHimPulseFreq) % 1;
+                return ph >= 0.6 && ph <= 0.9;
+              })()
+            : false,
+          finishHimSecondsLeft: e.finishHimActive ? Math.max(0, e.finishHimTimer) : 0,
           brutalKoProgress: e.brutalKoActive ? Math.min(1, e.brutalKoTimer / 1.85) : 0,
           impactInvert: e.impactInvert,
           koZoom: e.koZoom,
           brutalKoBanner: e.brutalKoBanner,
+          koFallType: e.koFallType,
+          koFallSide: e.koFallSide,
+          refPose,
+          refCount: e.knockdownTarget ? e.knockdownCount : null,
+          refShiftX: e.refShiftX,
           particles: e.particles,
           callouts: e.callouts,
           smears: e.smears,
@@ -2170,6 +2424,20 @@ export function FightArena({
           finishHimActive: e.finishHimActive,
           groundPoundActive: e.groundPoundActive,
           replayActive: e.replayActive,
+          ...(() => {
+            const liveCard = scoreRoundCard(
+              e.round,
+              e.roundHeroDmg,
+              e.roundBossDmg,
+              e.roundHeroCounters,
+              e.bossRoundKnockdowns,
+              e.heroRoundKnockdowns,
+            );
+            return {
+              judgeHeroScore: e.judgeCards.reduce((s, c) => s + c.hero, liveCard.hero),
+              judgeBossScore: e.judgeCards.reduce((s, c) => s + c.boss, liveCard.boss),
+            };
+          })(),
         });
       }
 
@@ -2178,7 +2446,7 @@ export function FightArena({
 
     raf = requestAnimationFrame(step);
     return () => cancelAnimationFrame(raf);
-  }, [boxer, circuit, diff, dispatchAction, enterGroundAndPound, escapeFromGroundAndPound, finishBout, opponent, recordPunch, reducedMotion, resetCombo, registerComboHit, spawnBurst, spawnCallout, triggerGroundPoundHit]);
+  }, [boxer, circuit, diff, difficultyTier, dispatchAction, enterGroundAndPound, escapeFromGroundAndPound, finishBout, opponent, recordPunch, reducedMotion, resetCombo, registerComboHit, spawnBurst, spawnCallout, style, triggerGroundPoundHit]);
 
   const handlePointerDown = (ev: React.PointerEvent<HTMLDivElement>) => {
     touchStartRef.current = {x: ev.clientX, y: ev.clientY, t: performance.now()};
@@ -2235,6 +2503,7 @@ export function FightArena({
   };
 
   const heroPct = Math.max(0, Math.min(100, (hud.heroHp / Math.max(1, hud.heroMaxHp)) * 100));
+  const staPct = Math.max(0, Math.min(100, (hud.heroStamina / Math.max(1, hud.heroMaxStamina)) * 100));
   const bossPct = Math.max(0, Math.min(100, (hud.bossHp / Math.max(1, hud.bossMaxHp)) * 100));
   const nextKey = hud.comboNextHint?.moveKey ?? null;
 
@@ -2243,7 +2512,7 @@ export function FightArena({
       {/* Compact Arcade Top HUD */}
       <header className="pt-safe shrink-0 border-b-2 border-white/15 bg-[#0C0E14] px-3 py-2 sm:px-5">
         <div className="mx-auto flex max-w-6xl items-center gap-2 sm:gap-4">
-          {/* Hero HP & Stamina */}
+          {/* Hero HP & Stamina Meter */}
           <div className="min-w-0 flex-1">
             <div className="flex items-baseline justify-between gap-2 text-[11px] font-bold">
               <span className="truncate text-white">{boxer.name}</span>
@@ -2251,7 +2520,7 @@ export function FightArena({
                 {hud.heroHp}/{hud.heroMaxHp}
               </span>
             </div>
-            <div className="mt-1 h-3 w-full overflow-hidden border border-white/30 bg-[#1F2430]">
+            <div className="mt-1 h-2.5 w-full overflow-hidden border border-white/30 bg-[#1F2430]">
               <div
                 className={`h-full transition-all duration-100 ${
                   hud.heroFatigued ? 'bg-[#64748B]' : heroPct < 30 ? 'bg-[#DC2626]' : 'bg-[#22C55E]'
@@ -2259,27 +2528,46 @@ export function FightArena({
                 style={{width: `${heroPct}%`}}
               />
             </div>
-            <div className="mt-1 flex items-center justify-between text-[10px] text-white/75">
-              <span className="font-mono-num">
-                STA {hud.heroStamina}/{hud.heroMaxStamina}
-                {hud.heroFatigued ? ' · TIRED' : ''}
+            {/* Dedicated Stamina Meter */}
+            <div className="mt-1 flex items-center gap-2">
+              <div className="h-2 flex-1 overflow-hidden border border-white/25 bg-[#1A202C]">
+                <div
+                  className={`h-full transition-all duration-100 ${
+                    hud.heroFatigued
+                      ? 'animate-pulse bg-[#EF4444]'
+                      : staPct < 40
+                        ? 'bg-[#F59E0B]'
+                        : 'bg-[#38BDF8]'
+                  }`}
+                  style={{width: `${staPct}%`}}
+                />
+              </div>
+              <span
+                className={`shrink-0 font-mono-num text-[9px] font-bold ${
+                  hud.heroFatigued ? 'text-[#FCA5A5]' : 'text-[#38BDF8]'
+                }`}
+              >
+                {hud.heroFatigued ? 'GASSED' : `${hud.heroStamina}/${hud.heroMaxStamina}`}
               </span>
-              <span className="flex items-center gap-1 font-mono-num text-[#F59E0B]" aria-label={`${hud.heroStars} star charges`}>
+              <span className="flex shrink-0 items-center gap-0.5 font-mono-num text-[#F59E0B]" aria-label={`${hud.heroStars} star charges`}>
                 {[0, 1, 2].map((i) => (
                   <Sparkles
                     key={i}
-                    className={`h-3 w-3 ${i < hud.heroStars ? 'fill-[#F59E0B] text-[#F59E0B]' : 'text-white/25'}`}
+                    className={`h-2.5 w-2.5 ${i < hud.heroStars ? 'fill-[#F59E0B] text-[#F59E0B]' : 'text-white/25'}`}
                   />
                 ))}
               </span>
             </div>
           </div>
 
-          {/* Round Clock */}
+          {/* Round Clock & Live Judge Score */}
           <div className="flex shrink-0 flex-col items-center border-x border-white/15 px-3 text-center">
             <span className="text-[10px] font-bold text-[#F59E0B]">R{hud.round}</span>
             <span className="font-mono-num text-xl font-bold leading-none text-white sm:text-2xl">
               {formatTimer(hud.roundTimeLeft)}
+            </span>
+            <span className="mt-0.5 font-mono-num text-[9px] font-bold text-white/75">
+              J {hud.judgeHeroScore ?? 10}–{hud.judgeBossScore ?? 10}
             </span>
           </div>
 

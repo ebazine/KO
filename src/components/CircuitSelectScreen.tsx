@@ -3,6 +3,7 @@ import {useState} from 'react';
 import {DIFFICULTY_TIERS, getOpponentTierLabel} from '../game/difficulty';
 import {CIRCUITS, getCircuitMeta, getOpponentsByCircuit} from '../game/roster';
 import {formatKoTime} from '../game/storage';
+import {getOpponentFightStyle} from '../game/styles';
 import type {CircuitId, DifficultyTier, Opponent, PlayerProgress} from '../game/types';
 import {BossPortrait} from './BossPortrait';
 
@@ -164,6 +165,7 @@ export function CircuitSelectScreen({
           const rec = progress.records[boss.id];
           const defeated = (rec?.wins ?? 0) > 0;
           const tierLabel = getOpponentTierLabel(boss.difficulty);
+          const fightStyle = getOpponentFightStyle(boss);
 
           return (
             <article
@@ -207,7 +209,9 @@ export function CircuitSelectScreen({
                   </p>
                   <p className="mt-2.5 text-sm leading-relaxed text-[#232836]">{boss.tagline}</p>
                   <p className="mt-2.5 border-t border-[#10131A]/12 pt-2.5 text-xs text-[#525866]">
-                    Signature: <strong className="text-[#10131A]">{boss.signatureMove}</strong>
+                    Style:{' '}
+                    <strong style={{color: fightStyle.accentColor}}>{fightStyle.label}</strong>
+                    {' · '}Signature: <strong className="text-[#10131A]">{boss.signatureMove}</strong>
                   </p>
                   {rec?.bestKoMs != null && (
                     <p className="mt-1 font-mono-num text-xs text-[#525866]">

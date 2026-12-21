@@ -100,6 +100,44 @@ export function ResultScreen({
                 <p className="font-mono-num text-xl font-bold text-[#DC2626]">{result.score}</p>
               </div>
             </div>
+
+            {result.judgeTotals && result.judgeTotals.length > 0 && (
+              <div className="mt-4 border-2 border-[#10131A] bg-[#14171F] p-3 text-white">
+                <div className="flex items-center justify-between gap-2 border-b border-white/15 pb-1.5">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-[#F59E0B]">
+                    Official Judges&apos; Cards
+                  </span>
+                  <span className="text-[10px] font-bold text-white/75">
+                    {result.method === 'DECISION' && result.decisionType
+                      ? `${result.decisionType} DECISION`
+                      : result.method === 'KO'
+                        ? 'STOPPED BY REF (K.O.)'
+                        : 'BOUT RESULT'}
+                  </span>
+                </div>
+                <div className="mt-2 grid grid-cols-3 gap-2">
+                  {result.judgeTotals.map((card) => (
+                    <div
+                      key={card.judge}
+                      className="border border-white/15 bg-[#1D222E] px-2.5 py-1.5 text-center"
+                    >
+                      <p className="text-[10px] font-semibold text-white/65">Judge {card.judge}</p>
+                      <p className="font-mono-num text-base font-bold text-white">
+                        {card.hero}–{card.boss}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+                {result.judgeCards && result.judgeCards.length > 0 && (
+                  <p className="mt-2 text-center font-mono-num text-[10px] text-white/60">
+                    Rounds:{' '}
+                    {result.judgeCards
+                      .map((c) => `R${c.round} (${c.hero}–${c.boss})`)
+                      .join(' · ')}
+                  </p>
+                )}
+              </div>
+            )}
           </div>
         </div>
 

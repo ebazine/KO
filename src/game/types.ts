@@ -138,6 +138,18 @@ export interface PlayerProgress {
   difficultyTier: DifficultyTier;
 }
 
+export interface JudgeRoundCard {
+  round: number;
+  hero: number;
+  boss: number;
+}
+
+export interface JudgeTotalCard {
+  judge: string;
+  hero: number;
+  boss: number;
+}
+
 export interface FightResult {
   opponentId: string;
   victory: boolean;
@@ -153,6 +165,9 @@ export interface FightResult {
   grade: 'S' | 'A' | 'B' | 'C';
   isNewBest: boolean;
   score: number;
+  judgeCards?: JudgeRoundCard[];
+  judgeTotals?: JudgeTotalCard[];
+  decisionType?: 'UNANIMOUS' | 'SPLIT' | 'MAJORITY' | 'DRAW';
 }
 
 export type CombatAction =
@@ -198,4 +213,6 @@ export interface HudSnapshot {
   finishHimActive?: boolean;
   groundPoundActive?: boolean;
   replayActive?: boolean;
+  judgeHeroScore?: number;
+  judgeBossScore?: number;
 }
