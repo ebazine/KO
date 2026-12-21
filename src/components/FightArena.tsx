@@ -41,6 +41,8 @@ import {
   type KoReplayState,
   type MatSplat,
   type Particle,
+  type RecordedMove,
+  type RecordedPunch,
   type RenderState,
   type SmearArc,
 } from '../game/renderer';
@@ -68,8 +70,16 @@ interface FightArenaProps {
 
 const ROUND_DURATION_SEC = 90;
 const MAX_ROUNDS = 3;
-const REPLAY_SHOT_DURATION_SEC = 1.85;
-const REPLAY_TOTAL_DURATION_SEC = REPLAY_SHOT_DURATION_SEC * 3;
+const REPLAY_SHOT_DURATION_SEC = 1.38;
+const MAX_RECORDED_PUNCHES = 5;
+
+const RECORDED_MOVE_LABEL: Record<RecordedMove, string> = {
+  HL: 'JAB',
+  HR: 'CROSS',
+  BL: 'L HOOK',
+  BR: 'R HOOK',
+  STAR: 'KO UPPER',
+};
 
 interface EngineState {
   time: number;
@@ -164,19 +174,23 @@ interface EngineState {
   gpHits: number;
   gpMaxHits: number;
   gpLastHand: 'left' | 'right' | 'both';
+  gpLastMove: RecordedMove;
+  gpEscapeProgress: number;
   gpStrikeT: number;
   gpCooldown: number;
-  gpAutoTimer: number;
   gpHeadSnapX: number;
   gpHeadSnapY: number;
   gpHeadTilt: number;
   gpFinisherDone: boolean;
   gpFinisherTimer: number;
   gpSplats: MatSplat[];
+  punchHistory: RecordedPunch[];
+  punchSeqCounter: number;
+  replayPunches: RecordedPunch[];
   replayActive: boolean;
   replayTimer: number;
-  replayShot: 0 | 1 | 2;
-  replayImpactPlayed: [boolean, boolean, boolean];
+  replayShot: number;
+  replayImpactPlayed: boolean[];
   particles: Particle[];
   callouts: ComicCallout[];
   smears: SmearArc[];
@@ -284,19 +298,23 @@ function makeEngine(
     gpHits: 0,
     gpMaxHits: 5,
     gpLastHand: 'right',
+    gpLastMove: 'HR',
+    gpEscapeProgress: 0,
     gpStrikeT: 0,
     gpCooldown: 0,
-    gpAutoTimer: 0,
     gpHeadSnapX: 0,
     gpHeadSnapY: 0,
     gpHeadTilt: 0,
     gpFinisherDone: false,
     gpFinisherTimer: 0,
     gpSplats: [],
+    punchHistory: [],
+    punchSeqCounter: 0,
+    replayPunches: [],
     replayActive: false,
     replayTimer: 0,
     replayShot: 0,
-    replayImpactPlayed: [false, false, false],
+    replayImpactPlayed: [],
     particles: [],
     callouts: [],
     smears: [],
@@ -469,6 +487,55 @@ export function FightArena({
     }
   }, []);
 
+  const recordPunch = useCallback(
+    (
+      e: EngineState,
+      entry: Omit<RecordedPunch, 'id' | 'label' | 'splatCount'>,
+    ) => {
+      e.punchSeqCounter += 1;
+      e.punchHistory.push({
+        ...entry,
+        id: e.punchSeqCounter,
+        label: RECORDED_MOVE_LABEL[entry.move],
+        splatCount: e.gpSplats.length,
+      });
+      if (e.punchHistory.length > MAX_RECORDED_PUNCHES) {
+        e.punchHistory = e.punchHistory.slice(-MAX_RECORDED_PUNCHES);
+      }
+    },
+    [],
+  );
+
+  const escapeFromGroundAndPound = useCallback(
+    (e: EngineState) => {
+      e.groundPoundActive = false;
+      e.gpEscapeProgress = 0;
+      e.gpStrikeT = 0;
+      e.gpHits = 0;
+      e.gpFinisherDone = false;
+      e.gpFinisherTimer = 0;
+      e.bossPose = 'GETUP';
+      e.bossPoseTimer = 0;
+      e.bossPoseDur = 0.72;
+      e.bossHp = Math.round(e.bossMaxHp * Math.min(0.45, 0.28 + diff.hpMul * 0.045));
+      e.bossInStunChain = false;
+      e.bossNextAttackTimer = Math.max(0.42, 0.88 * diff.delayMul);
+      e.heroPose = 'IDLE';
+      e.heroStamina = Math.max(4, Math.floor(e.heroStamina * 0.7));
+      e.roundBanner = "THROWN OFF — HE'S BACK!";
+      e.roundBannerTimer = 1.65;
+      e.flashAlpha = reducedMotion ? 0.1 : 0.45;
+      e.flashColor = '#DC2626';
+      e.shakeMag = reducedMotion ? 0 : 22;
+      e.speedLineIntensity = 0.9;
+      e.speedLineColor = '#DC2626';
+      soundEngine.heroHurt();
+      spawnBurst(e, 0.5, 0.44, 14, '#F59E0B', 'spark');
+      spawnCallout(e, 'ESCAPED!!', 0.5, 0.36, '#FFFFFF', '#DC2626', 1.32);
+    },
+    [diff.delayMul, diff.hpMul, reducedMotion, spawnBurst, spawnCallout],
+  );
+
   const enterGroundAndPound = useCallback(
     (e: EngineState) => {
       e.finishHimActive = false;
@@ -477,9 +544,10 @@ export function FightArena({
       e.gpHits = 0;
       e.gpMaxHits = 5;
       e.gpLastHand = 'right';
+      e.gpLastMove = 'HR';
+      e.gpEscapeProgress = 0.12;
       e.gpStrikeT = 0;
       e.gpCooldown = 0.08;
-      e.gpAutoTimer = 0.58;
       e.gpHeadSnapX = 0;
       e.gpHeadSnapY = 0;
       e.gpHeadTilt = 0;
@@ -502,27 +570,39 @@ export function FightArena({
       seedMatSplats(e, 10, 0.22, 0);
       spawnBurst(e, 0.5, 0.42, 22, '#DC2626', 'drop');
       spawnBurst(e, 0.5, 0.4, 14, '#FFFFFF', 'drop');
-      spawnCallout(e, 'POUND HIM!!', 0.5, 0.24, '#FDE047', '#DC2626', 1.28);
+      spawnCallout(e, 'PUNCH NOW!!', 0.5, 0.24, '#FDE047', '#DC2626', 1.28);
     },
     [reducedMotion, seedMatSplats, spawnBurst, spawnCallout],
   );
 
   const triggerGroundPoundHit = useCallback(
-    (e: EngineState) => {
+    (e: EngineState, move: RecordedMove) => {
       if (!e.groundPoundActive || e.gpFinisherDone || e.gpCooldown > 0) return;
       e.gpHits += 1;
       const isFinal = e.gpHits >= e.gpMaxHits;
-      e.gpLastHand = isFinal ? 'both' : e.gpHits % 2 === 1 ? 'left' : 'right';
-      const dir = isFinal ? 0 : e.gpLastHand === 'left' ? 1 : -1;
+      const isHook = move === 'BL' || move === 'BR';
+      const isStarMove = move === 'STAR';
+      const hand: 'left' | 'right' | 'both' =
+        isFinal || isStarMove
+          ? 'both'
+          : move === 'HL' || move === 'BL'
+            ? 'left'
+            : 'right';
+      const dir = hand === 'both' ? 0 : hand === 'left' ? 1 : -1;
+      e.gpLastHand = hand;
+      e.gpLastMove = move;
       e.gpStrikeT = 0.02;
-      e.gpCooldown = isFinal ? 99 : 0.16;
-      e.gpAutoTimer = isFinal ? 99 : 0.62;
-      e.gpHeadSnapX = isFinal ? 0 : dir * 1.1;
-      e.gpHeadSnapY = isFinal ? 0.8 : 0.35;
-      e.gpHeadTilt = isFinal ? 0.9 : dir * 1.05;
+      e.gpCooldown = isFinal ? 99 : 0.14;
+      // Push villain escape meter back down on every real punch you land!
+      const pushback = isStarMove ? 0.48 : isHook ? 0.38 : 0.32;
+      e.gpEscapeProgress = Math.max(0, e.gpEscapeProgress - pushback);
+      e.gpHeadSnapX = isFinal ? 0 : dir * (isHook ? 1.25 : 0.95);
+      e.gpHeadSnapY = isFinal ? 0.85 : isHook ? 0.28 : 0.42;
+      e.gpHeadTilt = isFinal ? 0.92 : dir * (isHook ? 1.2 : 0.88);
 
-      const words = ['CRACK!', 'SKRAAK!', 'BASH!', 'SNAP!'];
-      const word = isFinal ? 'OBLITERATED!!' : words[(e.gpHits - 1) % words.length];
+      const moveDmg = isStarMove ? 42 : isHook ? 28 : move === 'HR' ? 22 : 18;
+      const words = isHook ? ['CRACK!', 'WHIP!', 'SNAP!'] : ['CRUNCH!', 'SMASH!', 'BASH!'];
+      const word = isFinal ? 'OBLITERATED!!' : isStarMove ? 'CRUSHED!!' : words[(e.gpHits - 1) % words.length];
 
       if (isFinal) {
         e.gpFinisherDone = true;
@@ -541,15 +621,15 @@ export function FightArena({
         spawnCallout(e, word, 0.5, 0.54, '#10131A', '#FDE047', 1.42);
       } else {
         e.impactInvert = reducedMotion ? 0.12 : 0.72;
-        e.hitStop = 0.085;
-        e.shakeMag = reducedMotion ? 0 : 22 + e.gpHits * 3;
-        e.flashAlpha = reducedMotion ? 0.1 : 0.52;
+        e.hitStop = isHook || isStarMove ? 0.095 : 0.07;
+        e.shakeMag = reducedMotion ? 0 : (isStarMove ? 30 : isHook ? 24 : 18) + e.gpHits * 2;
+        e.flashAlpha = reducedMotion ? 0.1 : 0.5;
         e.flashColor = e.gpHits % 2 === 0 ? '#DC2626' : '#FFFFFF';
         soundEngine.groundPoundHit(e.gpHits);
-        seedMatSplats(e, 9 + e.gpHits * 2, 0.26 + e.gpHits * 0.04, dir);
-        spawnBurst(e, 0.5 + dir * 0.08, 0.42, 16, '#DC2626', 'drop');
-        spawnBurst(e, 0.5 + dir * 0.08, 0.38, 12, '#FFFFFF', 'drop');
-        spawnBurst(e, 0.5 + dir * 0.1, 0.4, 6, '#FFFFFF', 'spark');
+        seedMatSplats(e, 8 + e.gpHits * 2, 0.26 + e.gpHits * 0.04, dir);
+        spawnBurst(e, 0.5 + dir * 0.08, 0.42, isHook ? 18 : 13, '#DC2626', 'drop');
+        spawnBurst(e, 0.5 + dir * 0.08, 0.38, 10, '#FFFFFF', 'drop');
+        spawnBurst(e, 0.5 + dir * 0.1, 0.4, 5, '#FFFFFF', 'spark');
         spawnCallout(
           e,
           word,
@@ -560,8 +640,22 @@ export function FightArena({
           1.12 + e.gpHits * 0.06,
         );
       }
+
+      recordPunch(e, {
+        phase: 'ground-pound',
+        move,
+        zone: 'head',
+        side: hand === 'both' ? 'center' : hand,
+        damage: moveDmg,
+        comboStep: e.gpHits,
+        isCounter: false,
+        isFinisher: isFinal,
+        headSnapX: e.gpHeadSnapX,
+        headSnapY: e.gpHeadSnapY,
+        hitsAtTime: e.gpHits,
+      });
     },
-    [reducedMotion, seedMatSplats, spawnBurst, spawnCallout],
+    [recordPunch, reducedMotion, seedMatSplats, spawnBurst, spawnCallout],
   );
 
   const resetCombo = useCallback((e: EngineState) => {
@@ -717,10 +811,22 @@ export function FightArena({
         return;
       }
 
-      // Interactive brutal Ground-and-Pound strikes!
+      // Interactive brutal Ground-and-Pound strikes — ONLY real punch inputs strike!
       if (e.groundPoundActive) {
-        if (action !== 'GUARD_END') {
-          triggerGroundPoundHit(e);
+        const gpMove: RecordedMove | null =
+          action === 'PUNCH_HL'
+            ? 'HL'
+            : action === 'PUNCH_HR'
+              ? 'HR'
+              : action === 'PUNCH_BL'
+                ? 'BL'
+                : action === 'PUNCH_BR'
+                  ? 'BR'
+                  : action === 'STAR_UPPER'
+                    ? 'STAR'
+                    : null;
+        if (gpMove) {
+          triggerGroundPoundHit(e, gpMove);
         }
         return;
       }
@@ -996,39 +1102,52 @@ export function FightArena({
         } else {
           const dt = rawDt;
 
-          // Playable "FINISH HIM!" timeout fallback -> still launches Ground-and-Pound!
+          // "FINISH HIM!" timeout: if you DON'T punch, the villain recovers and fights back!
           if (e.finishHimActive) {
             e.finishHimTimer -= dt;
             if (e.finishHimTimer <= 0) {
-              enterGroundAndPound(e);
+              e.finishHimActive = false;
+              e.bossPose = 'GETUP';
+              e.bossPoseTimer = 0;
+              e.bossPoseDur = 0.72;
+              e.bossHp = Math.round(e.bossMaxHp * Math.min(0.42, 0.25 + diff.hpMul * 0.04));
+              e.bossInStunChain = false;
+              e.bossNextAttackTimer = Math.max(0.45, 0.9 * diff.delayMul);
+              e.roundBanner = 'HE RECOVERED — KEEP FIGHTING!';
+              e.roundBannerTimer = 1.6;
+              soundEngine.heroHurt();
+              spawnCallout(e, 'RALLY!!', 0.5, 0.36, '#FFFFFF', '#DC2626', 1.28);
             }
           }
 
-          // Interactive overhead manga Ground-and-Pound update loop
+          // Interactive overhead manga Ground-and-Pound update loop — ZERO auto-punching!
           if (e.groundPoundActive) {
             e.gpCooldown = Math.max(0, e.gpCooldown - dt);
             e.gpHeadSnapX *= Math.pow(0.06, dt);
             e.gpHeadSnapY *= Math.pow(0.08, dt);
             e.gpHeadTilt *= Math.pow(0.08, dt);
             if (e.gpStrikeT > 0) {
-              e.gpStrikeT = Math.min(1, e.gpStrikeT + dt * (e.gpFinisherDone ? 2.4 : 5.4));
+              e.gpStrikeT = Math.min(1, e.gpStrikeT + dt * (e.gpFinisherDone ? 2.4 : 4.8));
               if (e.gpStrikeT >= 1 && !e.gpFinisherDone) {
                 e.gpStrikeT = 0;
               }
             }
             if (!e.gpFinisherDone) {
-              e.gpAutoTimer -= dt;
-              if (e.gpAutoTimer <= 0) {
-                triggerGroundPoundHit(e);
+              // Villain fights back and tries to shove you off if you stop punching!
+              const escapeRate = 0.16 + diff.hpMul * 0.095;
+              e.gpEscapeProgress = Math.min(1, e.gpEscapeProgress + dt * escapeRate);
+              if (e.gpEscapeProgress >= 1) {
+                escapeFromGroundAndPound(e);
               }
             } else {
               e.gpFinisherTimer += dt;
               if (e.gpFinisherTimer >= 1.9) {
                 e.groundPoundActive = false;
+                e.replayPunches = e.punchHistory.slice(-MAX_RECORDED_PUNCHES);
                 e.replayActive = true;
                 e.replayTimer = 0;
                 e.replayShot = 0;
-                e.replayImpactPlayed = [false, false, false];
+                e.replayImpactPlayed = e.replayPunches.map(() => false);
                 e.flashAlpha = 0.35;
                 e.flashColor = '#FFFFFF';
                 e.roundBanner = null;
@@ -1037,23 +1156,32 @@ export function FightArena({
             }
           }
 
-          // 3-angle slow-motion KO replay after the ground-and-pound finisher
+          // Real last-5-punch slow-motion multi-angle KO replay
           if (e.replayActive) {
+            const totalShots = Math.max(1, e.replayPunches.length);
+            const totalDuration = totalShots * REPLAY_SHOT_DURATION_SEC;
             e.replayTimer += dt;
-            const rawShot = Math.min(2, Math.floor(e.replayTimer / REPLAY_SHOT_DURATION_SEC)) as
-              | 0
-              | 1
-              | 2;
+            const rawShot = Math.min(
+              totalShots - 1,
+              Math.floor(e.replayTimer / REPLAY_SHOT_DURATION_SEC),
+            );
             e.replayShot = rawShot;
             const shotProgress =
               (e.replayTimer - rawShot * REPLAY_SHOT_DURATION_SEC) / REPLAY_SHOT_DURATION_SEC;
             if (shotProgress >= 0.44 && !e.replayImpactPlayed[rawShot]) {
               e.replayImpactPlayed[rawShot] = true;
-              if (rawShot === 0) soundEngine.groundPoundHit(3);
-              else if (rawShot === 1) soundEngine.groundPoundHit(4);
-              else soundEngine.brutalKo();
+              const rec = e.replayPunches[rawShot];
+              if (rawShot === totalShots - 1) {
+                soundEngine.brutalKo();
+              } else if (rec?.move === 'STAR') {
+                soundEngine.starUppercut();
+              } else if (rec?.phase === 'standing') {
+                soundEngine.punchHit(rec.isCounter || rec.zone === 'head');
+              } else {
+                soundEngine.groundPoundHit(Math.max(1, rawShot + 1));
+              }
             }
-            if (e.replayTimer >= REPLAY_TOTAL_DURATION_SEC) {
+            if (e.replayTimer >= totalDuration) {
               e.replayActive = false;
               finishBout(e, true, 'KO');
             }
@@ -1196,6 +1324,19 @@ export function FightArena({
                 if (e.finishHimActive) {
                   // Final punch knocks the villain flat -> smash straight into overhead Ground-and-Pound!
                   if (isStar) e.starsUsed += 1;
+                  recordPunch(e, {
+                    phase: 'standing',
+                    move,
+                    zone: isHead ? 'head' : 'body',
+                    side: isStar ? 'center' : hitSide,
+                    damage: isStar ? 42 : 24,
+                    comboStep: Math.max(1, e.comboCount + 1),
+                    isCounter: false,
+                    isFinisher: false,
+                    headSnapX: hitSide === 'left' ? 1 : -1,
+                    headSnapY: 0.45,
+                    hitsAtTime: 0,
+                  });
                   enterGroundAndPound(e);
                 } else if (isStar) {
                   const starsSpent = e.heroStars;
@@ -1222,6 +1363,19 @@ export function FightArena({
                             : 1.92;
                   const dmg = Math.round((34 + starsSpent * 16) * powerMul * comboMul * koPowerMul);
                   e.bossHp = Math.max(0, e.bossHp - dmg);
+                  recordPunch(e, {
+                    phase: 'standing',
+                    move: 'STAR',
+                    zone: 'head',
+                    side: 'center',
+                    damage: dmg,
+                    comboStep: e.comboCount,
+                    isCounter: false,
+                    isFinisher: false,
+                    headSnapX: 0,
+                    headSnapY: 0.85,
+                    hitsAtTime: 0,
+                  });
                   // Knockout threshold: combo finishers execute low-HP opponents for a dramatic KO!
                   const koThreshold =
                     priorHits >= 4
@@ -1272,6 +1426,19 @@ export function FightArena({
                   const comboMul = e.comboMultiplier;
                   const dmg = Math.round(18 * powerMul * comboMul);
                   e.bossHp = Math.max(0, e.bossHp - dmg);
+                  recordPunch(e, {
+                    phase: 'standing',
+                    move,
+                    zone: isHead ? 'head' : 'body',
+                    side: hitSide,
+                    damage: dmg,
+                    comboStep: e.comboCount,
+                    isCounter: true,
+                    isFinisher: false,
+                    headSnapX: hitSide === 'left' ? 1 : -1,
+                    headSnapY: 0.35,
+                    hitsAtTime: 0,
+                  });
                   e.bossPose = 'STUNNED';
                   e.bossPoseTimer = 0;
                   e.bossPoseDur = 2.25 + (completed?.stunExtendSec ?? 0);
@@ -1307,6 +1474,19 @@ export function FightArena({
                   const baseMoveDmg = move === 'HL' ? 10 : move === 'HR' ? 11.5 : 12.5;
                   const dmg = Math.round(baseMoveDmg * powerMul * comboMul);
                   e.bossHp = Math.max(0, e.bossHp - dmg);
+                  recordPunch(e, {
+                    phase: 'standing',
+                    move,
+                    zone: isHead ? 'head' : 'body',
+                    side: hitSide,
+                    damage: dmg,
+                    comboStep: e.comboCount,
+                    isCounter: false,
+                    isFinisher: false,
+                    headSnapX: hitSide === 'left' ? 0.9 : -0.9,
+                    headSnapY: 0.28,
+                    hitsAtTime: 0,
+                  });
                   e.bossHitSide = hitSide;
                   e.bossHitZone = isHead ? 'head' : 'body';
 
@@ -1533,6 +1713,19 @@ export function FightArena({
                       const chipBase = move === 'HL' ? 6.5 : move === 'HR' ? 7.5 : 8.5;
                       const chip = Math.round(chipBase * powerMul * comboMul);
                       e.bossHp = Math.max(0, e.bossHp - chip);
+                      recordPunch(e, {
+                        phase: 'standing',
+                        move,
+                        zone: incomingZone,
+                        side: hitSide,
+                        damage: chip,
+                        comboStep: e.comboCount,
+                        isCounter: false,
+                        isFinisher: false,
+                        headSnapX: hitSide === 'left' ? 0.7 : -0.7,
+                        headSnapY: 0.22,
+                        hitsAtTime: 0,
+                      });
                       e.bossPose = 'HIT';
                       e.bossPoseTimer = 0;
                       e.bossPoseDur = completed ? 0.32 : 0.22;
@@ -1878,9 +2071,12 @@ export function FightArena({
         };
 
         if (e.replayActive) {
+          const totalShots = Math.max(1, e.replayPunches.length);
+          const totalDuration = totalShots * REPLAY_SHOT_DURATION_SEC;
           const rpState: KoReplayState = {
             time: e.time,
-            shotIndex: e.replayShot,
+            punches: e.replayPunches,
+            activeIndex: e.replayShot,
             shotProgress: Math.max(
               0,
               Math.min(
@@ -1889,7 +2085,7 @@ export function FightArena({
                   REPLAY_SHOT_DURATION_SEC,
               ),
             ),
-            overallProgress: Math.max(0, Math.min(1, e.replayTimer / REPLAY_TOTAL_DURATION_SEC)),
+            overallProgress: Math.max(0, Math.min(1, e.replayTimer / totalDuration)),
             splats: e.gpSplats,
           };
           drawKoReplayFrame(ctx, w, h, circuit, opponent, boxer, rpState);
@@ -1899,6 +2095,8 @@ export function FightArena({
             hits: e.gpHits,
             maxHits: e.gpMaxHits,
             lastHand: e.gpLastHand,
+            lastMove: e.gpLastMove,
+            escapeProgress: e.gpEscapeProgress,
             strikeT: e.gpStrikeT,
             headSnapX: e.gpHeadSnapX,
             headSnapY: e.gpHeadSnapY,
@@ -1980,7 +2178,7 @@ export function FightArena({
 
     raf = requestAnimationFrame(step);
     return () => cancelAnimationFrame(raf);
-  }, [boxer, circuit, diff, dispatchAction, enterGroundAndPound, finishBout, opponent, reducedMotion, resetCombo, registerComboHit, spawnBurst, spawnCallout, triggerGroundPoundHit]);
+  }, [boxer, circuit, diff, dispatchAction, enterGroundAndPound, escapeFromGroundAndPound, finishBout, opponent, recordPunch, reducedMotion, resetCombo, registerComboHit, spawnBurst, spawnCallout, triggerGroundPoundHit]);
 
   const handlePointerDown = (ev: React.PointerEvent<HTMLDivElement>) => {
     touchStartRef.current = {x: ev.clientX, y: ev.clientY, t: performance.now()};
@@ -2484,7 +2682,7 @@ export function FightArena({
             >
               <Sparkles className="h-4 w-4" aria-hidden="true" />
               {hud.groundPoundActive
-                ? 'TAP TO POUND!!'
+                ? 'POWER SLAM!'
                 : hud.finishHimActive
                   ? 'FINISH HIM! (BRUTAL K.O.)'
                   : hud.heroStars > 0

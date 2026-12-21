@@ -2045,11 +2045,32 @@ export interface MatSplat {
   streakLen: number;
 }
 
+export type RecordedMove = 'HL' | 'HR' | 'BL' | 'BR' | 'STAR';
+
+export interface RecordedPunch {
+  id: number;
+  phase: 'standing' | 'ground-pound';
+  move: RecordedMove;
+  zone: 'head' | 'body';
+  side: 'left' | 'right' | 'center';
+  label: string;
+  damage: number;
+  comboStep: number;
+  isCounter: boolean;
+  isFinisher: boolean;
+  headSnapX: number;
+  headSnapY: number;
+  hitsAtTime: number;
+  splatCount: number;
+}
+
 export interface GroundPoundState {
   time: number;
   hits: number;
   maxHits: number;
   lastHand: 'left' | 'right' | 'both';
+  lastMove: RecordedMove;
+  escapeProgress: number; // 0..1 villain trying to shove you off and get back up
   strikeT: number; // 0..1 animation of current punch slamming down
   headSnapX: number; // -1..1 recoil snap
   headSnapY: number;
@@ -2226,35 +2247,57 @@ export function drawGroundAndPoundFrame(
   ctx.fillStyle = boss.trimColor;
   ctx.fillRect(-14, 18, 28, 120);
 
-  // Arms flung wildly outward on the mat (slack & helpless after brutal strikes)
-  const armFlail = Math.sin(gp.time * 10) * (gp.finisherDone ? 2 : 12);
+  // Arms react realistically: slack on knockout, actively straining UPWARD to shove you off as escape rises!
+  const esc = gp.finisherDone ? 0 : Math.max(0, Math.min(1, gp.escapeProgress));
+  const armFlail = Math.sin(gp.time * (esc > 0.35 ? 24 : 10)) * (gp.finisherDone ? 2 : 9 + esc * 12);
   const drawDownArm = (side: -1 | 1) => {
     ctx.save();
+    const reachUp = esc * 0.92;
+    const elbowX = side * (shoulderW + 68 - reachUp * 38);
+    const elbowY = 18 - reachUp * 42 + armFlail * side * 0.55;
+    const handX = side * (shoulderW + 84 - reachUp * 98);
+    const handY = 4 - reachUp * 78 + armFlail * (esc > 0.35 ? 0.8 : side);
+
     ctx.strokeStyle = INK;
-    ctx.lineWidth = 26;
+    ctx.lineWidth = 28;
     ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
     ctx.beginPath();
     ctx.moveTo(side * (shoulderW - 10), 40);
-    ctx.lineTo(side * (shoulderW + 78), 8 + armFlail * side);
+    ctx.quadraticCurveTo(elbowX, elbowY, handX, handY);
     ctx.stroke();
-    ctx.strokeStyle = boss.skinColor;
-    ctx.lineWidth = 17;
+    ctx.strokeStyle = boss.suitColor;
+    ctx.lineWidth = 18;
     ctx.stroke();
+
+    // Subtle rim highlight showing muscle tension
+    if (esc > 0.35) {
+      ctx.strokeStyle = 'rgba(255,255,255,0.22)';
+      ctx.lineWidth = 4;
+      ctx.stroke();
+    }
+
     drawCelGlove(
       ctx,
-      side * (shoulderW + 86),
-      2 + armFlail * side,
-      24,
+      handX,
+      handY,
+      24 + esc * 6,
       boss.gloveColor,
       boss.trimColor,
       'boss',
-      'front',
-      side * 0.65,
+      esc > 0.45 ? 'back' : 'front',
+      side * (0.65 - reachUp * 0.55),
     );
     ctx.restore();
   };
   drawDownArm(-1);
   drawDownArm(1);
+
+  // Subtle heavy breathing / chest heave when villain is resisting
+  const heave = gp.finisherDone ? 0 : Math.sin(gp.time * (5 + esc * 11)) * (2.5 + esc * 5);
+  ctx.save();
+  ctx.translate(0, heave);
+  ctx.restore();
 
   // Head whipping violently side-to-side on each hammer blow!
   ctx.save();
@@ -2510,30 +2553,62 @@ export function drawGroundAndPoundFrame(
     ctx.restore();
   }
 
-  // 8. Mounted Custom Hero giant foreshortened arms & pounding gloves!
+  // 8. Mounted Custom Hero giant foreshortened arms with move-specific punch trajectories & grounded shadows!
+  const isHookMove = gp.lastMove === 'BL' || gp.lastMove === 'BR';
   const drawPoundingFist = (side: 'left' | 'right', active: boolean, twinCrush: boolean) => {
     const s = side === 'left' ? -1 : 1;
-    const thrust = active ? Math.sin(Math.min(1, gp.strikeT * 1.35) * Math.PI) : 0;
+    // Fast snapping strike phase then heavier recoil recovery for lifelike weight
+    const strikeCurve = active
+      ? gp.strikeT < 0.42
+        ? Math.pow(gp.strikeT / 0.42, 0.72)
+        : Math.max(0, 1 - (gp.strikeT - 0.42) / 0.58)
+      : 0;
     const shoulderX = w * (side === 'left' ? 0.14 : 0.86);
-    const shoulderY = h * 1.06;
-    const restX = w * (side === 'left' ? 0.28 : 0.72);
-    const restY = h * 0.78 + Math.sin(gp.time * 12 + s) * 8;
-    const targetX = twinCrush ? cx + s * 32 : cx + s * 10;
-    const targetY = cy + 6;
-    const gx = restX + (targetX - restX) * thrust;
-    const gy = restY + (targetY - restY) * thrust;
-    const gloveR = (twinCrush ? 68 : 54) * (1 - thrust * 0.16) * (baseScale * 0.92);
+    const shoulderY = h * 1.08;
+    const restX = w * (side === 'left' ? 0.27 : 0.73);
+    const restY = h * 0.79 + Math.sin(gp.time * 12 + s) * 7;
+    // Wide hook curves outward before snapping diagonally into the villain's cheek!
+    const hookSwing = active && isHookMove && !twinCrush ? Math.sin(strikeCurve * Math.PI) * s * w * 0.14 : 0;
+    const targetX = twinCrush ? cx + s * 32 : cx + s * (isHookMove ? 18 : 8);
+    const targetY = cy + (isHookMove ? -2 : 8);
+    const gx = restX + (targetX - restX) * strikeCurve + hookSwing;
+    const gy = restY + (targetY - restY) * strikeCurve;
+    const gloveR = (twinCrush ? 70 : isHookMove ? 60 : 54) * (1 - strikeCurve * 0.14) * (baseScale * 0.92);
 
-    // Tapered motion smear cone blasting downward on impact!
-    if (thrust > 0.22) {
+    // Projected shadow cast by the descending glove onto the villain & mat
+    ctx.save();
+    const shadowAlpha = 0.22 + strikeCurve * 0.34;
+    const shadowOffset = (1 - strikeCurve) * 28;
+    ctx.fillStyle = `rgba(0, 0, 0, ${shadowAlpha})`;
+    ctx.beginPath();
+    ctx.ellipse(
+      gx + s * 8 + shadowOffset * 0.2,
+      gy + 18 + shadowOffset * 0.4,
+      gloveR * (0.95 + (1 - strikeCurve) * 0.25),
+      gloveR * (0.58 + (1 - strikeCurve) * 0.18),
+      -s * 0.18,
+      0,
+      Math.PI * 2,
+    );
+    ctx.fill();
+    ctx.restore();
+
+    // Tapered motion smear cone blasting along the true punch vector!
+    if (strikeCurve > 0.2) {
       ctx.save();
       ctx.fillStyle = twinCrush ? boxer.auraColor : '#DC2626';
-      ctx.globalAlpha = thrust * 0.55;
+      ctx.globalAlpha = strikeCurve * 0.48;
       ctx.beginPath();
       ctx.moveTo(shoulderX - s * 28, shoulderY);
-      ctx.lineTo(gx - gloveR * 0.8, gy);
-      ctx.lineTo(gx + gloveR * 0.8, gy);
-      ctx.lineTo(shoulderX + s * 28, shoulderY);
+      if (isHookMove && !twinCrush) {
+        ctx.quadraticCurveTo(restX + s * w * 0.14, (shoulderY + gy) * 0.52, gx - gloveR * 0.85, gy);
+        ctx.lineTo(gx + gloveR * 0.85, gy);
+        ctx.quadraticCurveTo(restX + s * w * 0.18, (shoulderY + gy) * 0.58, shoulderX + s * 28, shoulderY);
+      } else {
+        ctx.lineTo(gx - gloveR * 0.8, gy);
+        ctx.lineTo(gx + gloveR * 0.8, gy);
+        ctx.lineTo(shoulderX + s * 28, shoulderY);
+      }
       ctx.closePath();
       ctx.fill();
       ctx.restore();
@@ -2546,7 +2621,11 @@ export function drawGroundAndPoundFrame(
     ctx.lineCap = 'round';
     ctx.beginPath();
     ctx.moveTo(shoulderX, shoulderY);
-    ctx.lineTo(gx, gy);
+    if (isHookMove && active && !twinCrush) {
+      ctx.quadraticCurveTo(restX + s * w * 0.12, (shoulderY + gy) * 0.56, gx, gy);
+    } else {
+      ctx.lineTo(gx, gy);
+    }
     ctx.stroke();
 
     ctx.strokeStyle = boxer.skinTone;
@@ -2556,9 +2635,6 @@ export function drawGroundAndPoundFrame(
     // Cel highlight along punching forearm
     ctx.strokeStyle = shadeHex(boxer.skinTone, 1.16);
     ctx.lineWidth = Math.max(6, gloveR * 0.2);
-    ctx.beginPath();
-    ctx.moveTo(shoulderX - s * 8, shoulderY);
-    ctx.lineTo(gx - s * 8, gy);
     ctx.stroke();
 
     drawCelGlove(
@@ -2570,7 +2646,7 @@ export function drawGroundAndPoundFrame(
       boxer.shortsTrim,
       boxer.gloveStyle,
       'back',
-      -s * (0.28 + thrust * 0.2),
+      -s * (0.28 + strikeCurve * (isHookMove ? 0.52 : 0.2)),
     );
     ctx.restore();
   };
@@ -2647,29 +2723,57 @@ export function drawGroundAndPoundFrame(
     ctx.restore();
   });
 
-  // 11. Subtle circuit corner label OR massive "BRUTAL K.O.!!" slam banner
+  // 11. Subtle circuit corner label + REAL resistance/escape bar OR massive "BRUTAL K.O.!!" slam banner
   if (!gp.finisherDone) {
+    const esc = Math.max(0, Math.min(1, gp.escapeProgress));
+    const danger = esc > 0.62;
     ctx.save();
-    const pulse = 1 + Math.sin(gp.time * 16) * 0.04;
+    const pulse = 1 + Math.sin(gp.time * (danger ? 26 : 14)) * (danger ? 0.065 : 0.03);
     ctx.translate(w * 0.5, h * 0.11);
-    ctx.rotate(-0.025);
+    ctx.rotate(-0.02);
     ctx.scale(pulse, pulse);
     ctx.fillStyle = '#0C080C';
-    ctx.strokeStyle = '#DC2626';
-    ctx.lineWidth = 5;
+    ctx.strokeStyle = danger ? '#EF4444' : '#F59E0B';
+    ctx.lineWidth = 4.5;
     ctx.beginPath();
-    ctx.moveTo(-148, -24);
-    ctx.lineTo(156, -28);
-    ctx.lineTo(144, 24);
-    ctx.lineTo(-158, 28);
+    ctx.moveTo(-156, -24);
+    ctx.lineTo(162, -28);
+    ctx.lineTo(152, 22);
+    ctx.lineTo(-162, 26);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
-    ctx.font = '900 34px "Big Shoulders Display", sans-serif';
+    ctx.font = '900 30px "Big Shoulders Display", sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillStyle = '#FDE047';
-    ctx.fillText(`POUND! ${gp.hits}/${gp.maxHits}`, 0, 1);
+    ctx.fillStyle = danger ? '#FCA5A5' : '#FDE047';
+    ctx.fillText(
+      danger ? `PUNCH NOW! ${gp.hits}/${gp.maxHits}` : `STRIKE! ${gp.hits}/${gp.maxHits}`,
+      0,
+      0,
+    );
+    ctx.restore();
+
+    // Villain Escape / Push-Off Tension Bar (fills if player stops punching!)
+    const barW = Math.min(300, w * 0.72);
+    const barX = (w - barW) * 0.5;
+    const barY = h * 0.165;
+    ctx.save();
+    ctx.fillStyle = 'rgba(12, 8, 12, 0.9)';
+    ctx.fillRect(barX, barY, barW, 12);
+    ctx.fillStyle = esc > 0.72 ? '#EF4444' : esc > 0.42 ? '#F59E0B' : '#38BDF8';
+    ctx.fillRect(barX + 2, barY + 2, Math.max(0, (barW - 4) * esc), 8);
+    ctx.strokeStyle = danger ? '#EF4444' : 'rgba(255,255,255,0.45)';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(barX, barY, barW, 12);
+    ctx.font = '700 11px "Big Shoulders Display", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillStyle = danger ? '#FCA5A5' : 'rgba(255,255,255,0.85)';
+    ctx.fillText(
+      danger ? 'HE IS BREAKING FREE — KEEP PUNCHING!' : 'KEEP PUNCHING TO HOLD HIM DOWN',
+      w * 0.5,
+      barY + 24,
+    );
     ctx.restore();
   } else {
     ctx.save();
@@ -2721,10 +2825,18 @@ export function drawGroundAndPoundFrame(
 
 export interface KoReplayState {
   time: number;
-  shotIndex: 0 | 1 | 2;
-  shotProgress: number; // 0..1 within current slow-mo angle
-  overallProgress: number; // 0..1 across all 3 replay shots
+  punches: RecordedPunch[];
+  activeIndex: number;
+  shotProgress: number; // 0..1 within current real punch
+  overallProgress: number; // 0..1 across entire recorded combo
   splats: MatSplat[];
+}
+
+function resolveReplayAngle(punch: RecordedPunch, idx: number, total: number): 'ring' | 'side' | 'low' | 'overhead' {
+  if (punch.phase === 'standing') return 'ring';
+  if (idx === total - 1 || punch.isFinisher || punch.move === 'STAR') return 'overhead';
+  if (punch.move === 'BL' || punch.move === 'BR') return 'low';
+  return 'side';
 }
 
 export function drawKoReplayFrame(
@@ -2736,8 +2848,30 @@ export function drawKoReplayFrame(
   boxer: BoxerProfile,
   rp: KoReplayState,
 ) {
+  const total = Math.max(1, rp.punches.length);
+  const idx = Math.max(0, Math.min(total - 1, rp.activeIndex));
+  const punch: RecordedPunch = rp.punches[idx] ?? {
+    id: 0,
+    phase: 'ground-pound',
+    move: 'HR',
+    zone: 'head',
+    side: 'right',
+    label: 'CROSS',
+    damage: 20,
+    comboStep: idx + 1,
+    isCounter: false,
+    isFinisher: idx === total - 1,
+    headSnapX: 1,
+    headSnapY: 0.4,
+    hitsAtTime: idx + 1,
+    splatCount: rp.splats.length,
+  };
+  const angle = resolveReplayAngle(punch, idx, total);
   const p = Math.max(0, Math.min(1, rp.shotProgress));
-  // Slow-mo easing curve: windup slowly, snap hard through impact (~0.45), linger in dramatic follow-through
+  const isFinalShot = idx === total - 1;
+  const strikeSide: -1 | 1 = punch.side === 'left' ? -1 : 1;
+
+  // Slow-mo easing curve: deliberate windup, violent contact (~0.45), dramatic lingering follow-through
   const impactCenter = 0.45;
   const hitProximity = Math.max(0, 1 - Math.abs(p - impactCenter) / 0.14);
   const strikeEase =
@@ -2746,9 +2880,10 @@ export function drawKoReplayFrame(
       : 1 - Math.min(1, (p - impactCenter) / 0.55) * 0.18;
   const afterImpact = p >= impactCenter ? Math.min(1, (p - impactCenter) / 0.55) : 0;
 
-  const shakeAmp = hitProximity * hitProximity * (rp.shotIndex === 2 ? 18 : 11);
+  const shakeAmp = hitProximity * hitProximity * (isFinalShot ? 19 : 11);
   const sx = Math.sin(rp.time * 95) * shakeAmp;
   const sy = Math.cos(rp.time * 112) * shakeAmp * 0.7;
+  const visibleSplats = rp.splats.slice(0, Math.max(8, Math.min(rp.splats.length, punch.splatCount || rp.splats.length)));
 
   ctx.save();
   ctx.translate(sx, sy);
@@ -2757,22 +2892,101 @@ export function drawKoReplayFrame(
   const cy = h * 0.5;
   const baseScale = Math.min(w / 460, h / 500);
 
-  // Subtle slow-motion camera drift / zoom
+  // Subtle slow-motion broadcast camera push
   const zoom =
-    rp.shotIndex === 0
-      ? 1.04 + p * 0.1 + hitProximity * 0.06
-      : rp.shotIndex === 1
-        ? 1.02 + p * 0.12 + hitProximity * 0.08
-        : 1.08 + p * 0.22 + hitProximity * 0.1;
+    angle === 'overhead'
+      ? 1.06 + p * 0.2 + hitProximity * 0.08
+      : angle === 'ring'
+        ? 1.08 + p * 0.1 + hitProximity * 0.06
+        : 1.04 + p * 0.12 + hitProximity * 0.07;
   ctx.translate(cx, cy);
   ctx.scale(zoom, zoom);
-  if (rp.shotIndex === 2) {
-    ctx.rotate(-0.07 + p * 0.12);
+  if (angle === 'overhead') {
+    ctx.rotate(-0.06 + p * 0.1);
+  } else if (angle === 'low') {
+    ctx.rotate(strikeSide * (0.04 - p * 0.06));
   }
   ctx.translate(-cx, -cy);
 
-  if (rp.shotIndex === 0) {
-    // ── ANGLE 1: SIDE-PROFILE ACTION CAM (Punch #3 of 5) ──
+  if (angle === 'ring') {
+    // ── STANDING PUNCH ANGLE: Crisp slow-mo ring replay showing real hero move! ──
+    drawArenaBackground(ctx, w, h, circuit, rp.time * 0.25);
+    ctx.fillStyle = 'rgba(10, 6, 12, 0.36)';
+    ctx.fillRect(-60, -60, w + 120, h + 120);
+
+    const heroPose: HeroPose =
+      punch.move === 'HL'
+        ? 'PUNCH_HL'
+        : punch.move === 'HR'
+          ? 'PUNCH_HR'
+          : punch.move === 'BL'
+            ? 'PUNCH_BL'
+            : punch.move === 'BR'
+              ? 'PUNCH_BR'
+              : 'STAR_UPPER';
+
+    const ringState: RenderState = {
+      time: rp.time * 0.28,
+      shakeX: 0,
+      shakeY: 0,
+      speedLineIntensity: 0.5 + hitProximity * 0.45,
+      speedLineColor: punch.move === 'STAR' ? '#FDE047' : '#DC2626',
+      bossPose: p >= impactCenter - 0.04 ? 'HIT' : 'IDLE',
+      bossPoseT: p >= impactCenter - 0.04 ? Math.min(1, (p - (impactCenter - 0.04)) / 0.52) : 0,
+      bossHitSide: punch.side,
+      bossHitZone: punch.zone,
+      bossGuardZone: 'high',
+      bossDodgeDir: 'right',
+      bossAttackKind: null,
+      bossAvoidDir: null,
+      bossGlint: false,
+      bossStunRatio: 0,
+      bossDownProgress: 0,
+      heroPose,
+      heroPoseT: Math.max(0.08, Math.min(0.95, 0.12 + strikeEase * 0.55)),
+      heroSlipLean: null,
+      heroFatigued: false,
+      flashAlpha: 0,
+      flashColor: '#FFFFFF',
+      starCutIn: punch.move === 'STAR' ? hitProximity * 0.65 : 0,
+      finishHimIntensity: punch.isFinisher ? 0.85 : 0.25,
+      finishHimBanner: false,
+      brutalKoProgress: 0,
+      impactInvert: 0,
+      koZoom: 0.2,
+      brutalKoBanner: null,
+      particles: [],
+      callouts: [],
+      smears: [],
+    };
+    const stageScale = Math.min(w / 500, h / 520) * 1.05;
+    drawBossCharacter(ctx, w * 0.5, h * 0.68, stageScale, boss, ringState, false);
+    drawHeroBackView(ctx, w * 0.5, h * 0.96, stageScale * 1.02, boxer, ringState, false);
+
+    // Spray flying along true punch direction
+    if (afterImpact > 0.02) {
+      const originX = w * 0.5 + strikeSide * 18;
+      const originY = punch.zone === 'head' ? h * 0.36 : h * 0.52;
+      for (let i = 0; i < 14; i++) {
+        const baseA = strikeSide > 0 ? Math.PI : 0;
+        const a = baseA + (i - 6.5) * 0.17;
+        const spd = 65 + (i % 4) * 52;
+        ctx.fillStyle = i % 3 === 0 ? 'rgba(241,245,249,0.85)' : '#DC2626';
+        ctx.beginPath();
+        ctx.ellipse(
+          originX + Math.cos(a) * spd * afterImpact * 1.4,
+          originY + Math.sin(a) * spd * afterImpact + afterImpact * afterImpact * 36,
+          12,
+          4.5,
+          a,
+          0,
+          Math.PI * 2,
+        );
+        ctx.fill();
+      }
+    }
+  } else if (angle === 'side') {
+    // ── SIDE-PROFILE MAT CAM (Straight jab/cross ground-and-pound) ──
     const bg = ctx.createLinearGradient(0, 0, 0, h);
     bg.addColorStop(0, '#120C14');
     bg.addColorStop(0.56, '#26141C');
@@ -2781,7 +2995,7 @@ export function drawKoReplayFrame(
     ctx.fillStyle = bg;
     ctx.fillRect(-60, -60, w + 120, h + 120);
 
-    // Arena ropes cutting horizontally in background
+    // Ring ropes
     const ropeY0 = h * 0.28;
     for (let r = 0; r < 3; r++) {
       ctx.strokeStyle = r === 1 ? '#DC2626' : 'rgba(255,255,255,0.22)';
@@ -2792,7 +3006,6 @@ export function drawKoReplayFrame(
       ctx.stroke();
     }
 
-    // Ring mat plane (side perspective)
     const matY = h * 0.68;
     ctx.fillStyle = '#231D24';
     ctx.fillRect(-60, matY, w + 120, h - matY + 80);
@@ -2803,7 +3016,13 @@ export function drawKoReplayFrame(
     ctx.lineTo(w + 60, matY);
     ctx.stroke();
 
-    // Shattered mat dust cloud rising at impact
+    // Flip horizontally when hit came from the right so angle always matches the real hand!
+    ctx.save();
+    if (strikeSide < 0) {
+      ctx.translate(w, 0);
+      ctx.scale(-1, 1);
+    }
+
     if (afterImpact > 0) {
       for (let i = 0; i < 6; i++) {
         const dx = -80 + i * 32 - afterImpact * 95 * (i % 2 === 0 ? 1 : -0.6);
@@ -2815,12 +3034,11 @@ export function drawKoReplayFrame(
       }
     }
 
-    // Villain profile lying on mat (left-center)
+    // Villain profile lying on mat
     ctx.save();
     ctx.translate(cx - 75 * baseScale, matY - 12 * baseScale);
     ctx.scale(baseScale * 1.15, baseScale * 1.15);
 
-    // Shoulder / suit mound
     ctx.fillStyle = boss.suitColor;
     ctx.strokeStyle = INK;
     ctx.lineWidth = 5;
@@ -2833,12 +3051,11 @@ export function drawKoReplayFrame(
     ctx.fill();
     ctx.stroke();
 
-    // Recoiling head profile
-    const headRecoilX = -afterImpact * 26;
-    const headBounceY = -Math.sin(afterImpact * Math.PI) * 18;
+    const headRecoilX = -afterImpact * 28;
+    const headBounceY = -Math.sin(afterImpact * Math.PI) * 20;
     ctx.save();
     ctx.translate(22 + headRecoilX, -42 + headBounceY);
-    ctx.rotate(-0.25 - afterImpact * 0.42);
+    ctx.rotate(-0.25 - afterImpact * 0.44);
 
     ctx.fillStyle = boss.skinColor;
     ctx.strokeStyle = INK;
@@ -2848,13 +3065,13 @@ export function drawKoReplayFrame(
     ctx.fill();
     ctx.stroke();
 
-    // Bruise + cheek blood streak
-    ctx.fillStyle = 'rgba(127,29,29,0.52)';
-    ctx.beginPath();
-    ctx.ellipse(16, -6, 18, 12, 0.2, 0, Math.PI * 2);
-    ctx.fill();
+    if (punch.hitsAtTime >= 1) {
+      ctx.fillStyle = 'rgba(127,29,29,0.52)';
+      ctx.beginPath();
+      ctx.ellipse(16, -6, 18, 12, 0.2, 0, Math.PI * 2);
+      ctx.fill();
+    }
 
-    // Hair swept back wildly
     ctx.fillStyle = boss.hairColor;
     ctx.strokeStyle = INK;
     ctx.lineWidth = 4;
@@ -2867,7 +3084,6 @@ export function drawKoReplayFrame(
     ctx.fill();
     ctx.stroke();
 
-    // Wincing side eye
     ctx.strokeStyle = INK;
     ctx.lineWidth = 4.5;
     ctx.beginPath();
@@ -2876,7 +3092,6 @@ export function drawKoReplayFrame(
     ctx.lineTo(14, -2);
     ctx.stroke();
 
-    // Open screaming jaw
     ctx.fillStyle = '#1B070C';
     ctx.beginPath();
     ctx.ellipse(32, 18, 18, 12 + afterImpact * 8, 0.22, 0, Math.PI * 2);
@@ -2885,27 +3100,24 @@ export function drawKoReplayFrame(
     ctx.restore();
     ctx.restore();
 
-    // Hero side-profile hammer arm slamming down from right
-    ctx.save();
+    // Hero side-profile arm driving straight down
     const startX = w * 0.92;
-    const startY = h * 0.12;
+    const startY = h * 0.1;
     const hitX = cx - 42 * baseScale;
     const hitY = matY - 58 * baseScale;
     const gx = startX + (hitX - startX) * strikeEase;
     const gy = startY + (hitY - startY) * strikeEase;
 
-    // Motion arc smear trail
     ctx.strokeStyle = '#DC2626';
-    ctx.globalAlpha = 0.42;
+    ctx.globalAlpha = 0.4;
     ctx.lineWidth = 54 * baseScale;
     ctx.lineCap = 'round';
     ctx.beginPath();
     ctx.moveTo(startX, startY);
-    ctx.quadraticCurveTo(w * 0.72, h * 0.14, gx, gy);
+    ctx.lineTo(gx, gy);
     ctx.stroke();
     ctx.globalAlpha = 1;
 
-    // Forearm
     ctx.strokeStyle = INK;
     ctx.lineWidth = 48 * baseScale;
     ctx.beginPath();
@@ -2927,9 +3139,7 @@ export function drawKoReplayFrame(
       'back',
       -0.65,
     );
-    ctx.restore();
 
-    // Slow-motion lateral crimson ink, sweat & flying tooth chips
     if (afterImpact > 0.02) {
       const impX = hitX - 18 * baseScale;
       const impY = hitY;
@@ -2961,10 +3171,11 @@ export function drawKoReplayFrame(
         ctx.restore();
       }
     }
+    ctx.restore();
 
     drawSpeedLines(ctx, w, h, 0.55 + hitProximity * 0.4, '#DC2626', rp.time * 0.35);
-  } else if (rp.shotIndex === 1) {
-    // ── ANGLE 2: LOW-ANGLE MAT CAM (Punch #4 of 5 — hero towering above lens!) ──
+  } else if (angle === 'low') {
+    // ── LOW-ANGLE WHIP HOOK CAM (Ground-and-pound L/R Hook) ──
     const bg = ctx.createRadialGradient(cx, h * 0.22, 18, cx, h * 0.45, Math.max(w, h) * 0.85);
     bg.addColorStop(0, '#5B111C');
     bg.addColorStop(0.45, '#1D0C14');
@@ -2972,7 +3183,6 @@ export function drawKoReplayFrame(
     ctx.fillStyle = bg;
     ctx.fillRect(-60, -60, w + 120, h + 120);
 
-    // Towering dramatic stadium backlight rays
     ctx.save();
     for (let i = 0; i < 12; i++) {
       const ang = -Math.PI * 0.9 + (i / 11) * Math.PI * 0.8;
@@ -2985,12 +3195,10 @@ export function drawKoReplayFrame(
     }
     ctx.restore();
 
-    // Towering custom Hero looming overhead in worm's-eye foreshortening
     ctx.save();
     ctx.translate(cx, h * 0.52);
     ctx.scale(baseScale * 1.18, baseScale * 1.18);
 
-    // Hero fierce torso silhouette + lit rim
     ctx.fillStyle = boxer.skinTone;
     ctx.strokeStyle = INK;
     ctx.lineWidth = 6;
@@ -3003,7 +3211,6 @@ export function drawKoReplayFrame(
     ctx.fill();
     ctx.stroke();
 
-    // Cel shadow across chest
     ctx.fillStyle = 'rgba(10, 8, 14, 0.35)';
     ctx.beginPath();
     ctx.moveTo(-105, 85);
@@ -3013,14 +3220,12 @@ export function drawKoReplayFrame(
     ctx.closePath();
     ctx.fill();
 
-    // Hero head looking furiously straight down at lens
     ctx.fillStyle = boxer.skinTone;
     ctx.beginPath();
     ctx.roundRect(-42, -172, 84, 88, 30);
     ctx.fill();
     ctx.stroke();
 
-    // Hero hair
     ctx.fillStyle = boxer.hairColor;
     ctx.beginPath();
     ctx.arc(0, -150, 48, Math.PI, 0);
@@ -3034,7 +3239,6 @@ export function drawKoReplayFrame(
       ctx.strokeRect(-45, -156, 90, 14);
     }
 
-    // Glowing fierce anime eyes in shadow
     ctx.fillStyle = '#FDE047';
     [-16, 16].forEach((ex, i) => {
       ctx.beginPath();
@@ -3046,16 +3250,16 @@ export function drawKoReplayFrame(
       ctx.fill();
     });
 
-    // Colossal foreshortened right glove hurtling DIRECTLY toward the camera lens!
+    // Sweeping hook fist plunging from the exact side you punched with!
     const punchScale = 0.72 + strikeEase * 1.48;
-    const gx = 78 * (1 - strikeEase * 0.88);
-    const gy = -82 + strikeEase * 168;
+    const gx = strikeSide * (128 - strikeEase * 124);
+    const gy = -80 + strikeEase * 166;
     ctx.strokeStyle = INK;
     ctx.lineWidth = 42 * punchScale;
     ctx.lineCap = 'round';
     ctx.beginPath();
-    ctx.moveTo(118, -76);
-    ctx.lineTo(gx, gy);
+    ctx.moveTo(strikeSide * 120, -76);
+    ctx.quadraticCurveTo(strikeSide * 140, 10, gx, gy);
     ctx.stroke();
     ctx.strokeStyle = boxer.skinTone;
     ctx.lineWidth = 30 * punchScale;
@@ -3070,10 +3274,9 @@ export function drawKoReplayFrame(
       boxer.shortsTrim,
       boxer.gloveStyle,
       'front',
-      -0.18,
+      -strikeSide * 0.32,
     );
 
-    // Aura flare wrapping the plunging fist
     ctx.strokeStyle = boxer.auraColor;
     ctx.lineWidth = 8;
     ctx.globalAlpha = 0.55 + hitProximity * 0.45;
@@ -3083,9 +3286,9 @@ export function drawKoReplayFrame(
     ctx.globalAlpha = 1;
     ctx.restore();
 
-    // Foreground sliver of the battered villain's jaw on the mat edge
+    // Foreground battered jaw whipping away from the hook
     ctx.save();
-    ctx.translate(cx, h * 0.94 + afterImpact * 18);
+    ctx.translate(cx - strikeSide * afterImpact * 36, h * 0.94 + afterImpact * 18);
     ctx.fillStyle = boss.skinColor;
     ctx.strokeStyle = INK;
     ctx.lineWidth = 6;
@@ -3095,7 +3298,6 @@ export function drawKoReplayFrame(
     ctx.stroke();
     ctx.restore();
 
-    // Shockwave cracks & splatter blasting right across the camera lens on impact
     if (afterImpact > 0.01) {
       ctx.save();
       ctx.strokeStyle = '#FDE047';
@@ -3126,35 +3328,43 @@ export function drawKoReplayFrame(
 
     drawSpeedLines(ctx, w, h, 0.7 + hitProximity * 0.3, '#FDE047', rp.time * 0.32);
   } else {
-    // ── ANGLE 3: EXTREME OVERHEAD FINAL IMPACT CAM (Punch #5 of 5 — Twin-Fist KO!) ──
+    // ── EXTREME OVERHEAD IMPACT CAM (Exact real finisher move & mat state!) ──
+    const hand: 'left' | 'right' | 'both' =
+      isFinalShot || punch.move === 'STAR'
+        ? 'both'
+        : punch.side === 'left'
+          ? 'left'
+          : 'right';
     const gpReplay: GroundPoundState = {
       time: rp.time * 0.35,
-      hits: p < impactCenter ? 4 : 5,
+      hits: Math.max(1, Math.min(5, punch.hitsAtTime || (p < impactCenter ? 4 : 5))),
       maxHits: 5,
-      lastHand: 'both',
-      strikeT: Math.max(0.05, Math.min(0.95, 0.08 + strikeEase * 0.76)),
-      headSnapX: afterImpact * Math.sin(rp.time * 18) * 0.14,
-      headSnapY: afterImpact * 0.85,
-      headTilt: afterImpact * 0.85,
-      finisherDone: p >= impactCenter,
-      finisherTimer: p >= impactCenter ? (p - impactCenter) * 1.9 : 0,
-      impactInvert: hitProximity * 0.92,
-      flashAlpha: hitProximity * 0.65,
+      lastHand: hand,
+      lastMove: punch.move,
+      escapeProgress: 0,
+      strikeT: Math.max(0.04, Math.min(0.95, 0.06 + strikeEase * 0.42)),
+      headSnapX: punch.headSnapX * afterImpact,
+      headSnapY: punch.headSnapY * afterImpact,
+      headTilt: punch.headSnapX * afterImpact * 0.85,
+      finisherDone: isFinalShot && p >= impactCenter,
+      finisherTimer: isFinalShot && p >= impactCenter ? (p - impactCenter) * 1.9 : 0,
+      impactInvert: hitProximity * (isFinalShot ? 0.94 : 0.65),
+      flashAlpha: hitProximity * 0.62,
       flashColor: p > impactCenter + 0.04 ? '#FFFFFF' : '#DC2626',
       shakeX: 0,
       shakeY: 0,
-      splats: rp.splats,
+      splats: visibleSplats,
       particles: [],
       callouts: [],
     };
     drawGroundAndPoundFrame(ctx, w, h, circuit, boss, boxer, gpReplay);
   }
 
-  // Stark B&W / Crimson slow-mo impact flash for Shot 0 & Shot 1
-  if (rp.shotIndex < 2 && hitProximity > 0.35) {
+  // Stark slow-mo impact flash
+  if (angle !== 'overhead' && hitProximity > 0.35) {
     ctx.save();
     ctx.fillStyle = hitProximity > 0.72 ? '#FFFFFF' : '#DC2626';
-    ctx.globalAlpha = (hitProximity - 0.35) * 0.72;
+    ctx.globalAlpha = (hitProximity - 0.35) * 0.68;
     ctx.fillRect(-60, -60, w + 120, h + 120);
     ctx.restore();
   }
@@ -3173,12 +3383,11 @@ export function drawKoReplayFrame(
   ctx.fillStyle = vig;
   ctx.fillRect(0, 0, w, h);
 
-  // Subtle manga ink replay frame
   ctx.strokeStyle = '#DC2626';
   ctx.lineWidth = 8;
   ctx.strokeRect(4, 4, w - 8, h - 8);
 
-  // Top-left tilted KO REPLAY badge (leaves top-right free for Skip Replay button)
+  // Top-left KO REPLAY badge (leaves top-right free for Skip Replay button)
   ctx.save();
   ctx.translate(16, 16);
   ctx.fillStyle = '#0C080C';
@@ -3186,8 +3395,8 @@ export function drawKoReplayFrame(
   ctx.lineWidth = 3.5;
   ctx.beginPath();
   ctx.moveTo(0, 0);
-  ctx.lineTo(188, 0);
-  ctx.lineTo(176, 36);
+  ctx.lineTo(198, 0);
+  ctx.lineTo(186, 36);
   ctx.lineTo(0, 36);
   ctx.closePath();
   ctx.fill();
@@ -3205,39 +3414,55 @@ export function drawKoReplayFrame(
   ctx.fillText('KO REPLAY · 0.25×', 28, 19);
   ctx.restore();
 
-  // Bottom-left camera angle label
-  const camLabels = [
-    'CAM 1 · SIDE PROFILE · PUNCH 3/5',
-    'CAM 2 · LOW MAT · PUNCH 4/5',
-    'CAM 3 · FINAL IMPACT · PUNCH 5/5',
-  ];
+  // Bottom-left real camera + punch label
+  const angleName =
+    angle === 'ring'
+      ? 'RING CAM'
+      : angle === 'side'
+        ? 'SIDE MAT'
+        : angle === 'low'
+          ? 'LOW HOOK'
+          : 'FINAL IMPACT';
+  const phaseTag = punch.phase === 'standing' ? 'RING' : 'G&P';
   ctx.save();
-  ctx.translate(16, h - 50);
-  ctx.fillStyle = 'rgba(12, 8, 12, 0.85)';
-  ctx.strokeStyle = 'rgba(255,255,255,0.28)';
+  ctx.translate(16, h - 62);
+  ctx.fillStyle = 'rgba(12, 8, 12, 0.88)';
+  ctx.strokeStyle = isFinalShot ? '#FDE047' : 'rgba(255,255,255,0.3)';
   ctx.lineWidth = 2;
-  ctx.fillRect(0, 0, Math.min(w - 32, 270), 30);
-  ctx.strokeRect(0, 0, Math.min(w - 32, 270), 30);
+  ctx.fillRect(0, 0, Math.min(w - 32, 310), 28);
+  ctx.strokeRect(0, 0, Math.min(w - 32, 310), 28);
   ctx.font = '700 13px "Big Shoulders Display", sans-serif';
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
-  ctx.fillStyle = '#FFFFFF';
-  ctx.fillText(camLabels[rp.shotIndex], 10, 16);
+  ctx.fillStyle = isFinalShot ? '#FDE047' : '#FFFFFF';
+  ctx.fillText(
+    `HIT ${idx + 1}/${total} · ${angleName} (${phaseTag}) · ${punch.label} · ${punch.damage} DMG`,
+    10,
+    15,
+  );
   ctx.restore();
 
-  // 3-segment replay timeline bar at bottom edge
-  const barY = h - 10;
+  // Real 5-punch combination strip along bottom edge
+  const barY = h - 26;
   const barW = w - 24;
-  const segW = (barW - 8) / 3;
-  for (let i = 0; i < 3; i++) {
-    const x = 12 + i * (segW + 4);
-    ctx.fillStyle = 'rgba(255,255,255,0.2)';
-    ctx.fillRect(x, barY, segW, 5);
-    const fill = i < rp.shotIndex ? 1 : i === rp.shotIndex ? p : 0;
+  const gap = 4;
+  const segW = (barW - gap * (total - 1)) / total;
+  for (let i = 0; i < total; i++) {
+    const x = 12 + i * (segW + gap);
+    const active = i === idx;
+    const done = i < idx;
+    ctx.fillStyle = active ? 'rgba(220,38,38,0.88)' : done ? 'rgba(255,255,255,0.22)' : 'rgba(12,8,12,0.72)';
+    ctx.fillRect(x, barY, segW, 18);
+    const fill = done ? 1 : active ? p : 0;
     if (fill > 0) {
-      ctx.fillStyle = i === 2 ? '#FDE047' : '#DC2626';
-      ctx.fillRect(x, barY, segW * fill, 5);
+      ctx.fillStyle = i === total - 1 ? '#FDE047' : '#DC2626';
+      ctx.fillRect(x, barY + 14, segW * fill, 4);
     }
+    ctx.font = '700 10px "Big Shoulders Display", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = active ? '#FFFFFF' : done ? '#FDE047' : 'rgba(255,255,255,0.58)';
+    ctx.fillText(rp.punches[i]?.label ?? '', x + segW * 0.5, barY + 8);
   }
 
   ctx.restore();
