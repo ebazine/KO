@@ -12,6 +12,7 @@ export interface ComboDefinition {
   stunExtendSec: number;
   accentColor: string;
   difficulty: 'Starter' | 'Pro' | 'Master';
+  isKoFinisher?: boolean;
 }
 
 export interface SlipComboDefinition {
@@ -24,6 +25,7 @@ export interface SlipComboDefinition {
   stunExtendSec: number;
   accentColor: string;
   difficulty: 'Starter' | 'Pro' | 'Master';
+  isKoFinisher?: boolean;
 }
 
 export const MOVE_SHORT_LABEL: Record<PunchMove, string> = {
@@ -51,14 +53,51 @@ export const MAX_HISTORY_LEN = 6;
 export const SIGNATURE_COMBOS: ComboDefinition[] = [
   {
     id: 'final-ink',
-    name: 'Final Ink',
-    callout: 'FINAL INK!!',
+    name: 'Final Ink KO',
+    callout: 'FINAL INK K.O.!!',
     sequence: ['HL', 'HL', 'HR', 'BL', 'STAR'],
-    multiplier: 2.6,
+    multiplier: 2.85,
     bonusStars: 0,
     stunExtendSec: 0,
     accentColor: '#F59E0B',
     difficulty: 'Master',
+    isKoFinisher: true,
+  },
+  {
+    id: 'meteor-upper',
+    name: 'Meteor Upper KO',
+    callout: 'LIGHTS OUT!!',
+    sequence: ['HL', 'HR', 'BL', 'STAR'],
+    multiplier: 2.55,
+    bonusStars: 0,
+    stunExtendSec: 0,
+    accentColor: '#F59E0B',
+    difficulty: 'Pro',
+    isKoFinisher: true,
+  },
+  {
+    id: 'body-sky-ko',
+    name: 'Body-Sky KO',
+    callout: 'SKY UPPER K.O.!!',
+    sequence: ['BL', 'BR', 'STAR'],
+    multiplier: 2.35,
+    bonusStars: 0,
+    stunExtendSec: 0,
+    accentColor: '#DC2626',
+    difficulty: 'Pro',
+    isKoFinisher: true,
+  },
+  {
+    id: 'one-two-boom',
+    name: 'One-Two Boom KO',
+    callout: 'SUPER K.O.!!',
+    sequence: ['HL', 'HR', 'STAR'],
+    multiplier: 2.2,
+    bonusStars: 0,
+    stunExtendSec: 0,
+    accentColor: '#F59E0B',
+    difficulty: 'Starter',
+    isKoFinisher: true,
   },
   {
     id: 'combo-king',
@@ -165,6 +204,30 @@ export const SIGNATURE_COMBOS: ComboDefinition[] = [
  * Slip-and-strike sweet-science combos that reward weaving or ducking right into punches.
  */
 export const SLIP_COMBOS: SlipComboDefinition[] = [
+  {
+    id: 'ghost-upper-ko',
+    name: 'Ghost Upper KO',
+    callout: 'GHOST K.O.!!',
+    sequence: ['SLIP_L', 'HR', 'STAR'],
+    multiplier: 2.45,
+    bonusStars: 0,
+    stunExtendSec: 0,
+    accentColor: '#F59E0B',
+    difficulty: 'Pro',
+    isKoFinisher: true,
+  },
+  {
+    id: 'peek-a-boo-ko',
+    name: 'Peek-a-Boo KO',
+    callout: 'RISING K.O.!!',
+    sequence: ['DUCK', 'BL', 'STAR'],
+    multiplier: 2.45,
+    bonusStars: 0,
+    stunExtendSec: 0,
+    accentColor: '#DC2626',
+    difficulty: 'Pro',
+    isKoFinisher: true,
+  },
   {
     id: 'slip-l-king',
     name: 'Slip-Cross-Hook',

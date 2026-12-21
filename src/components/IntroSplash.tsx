@@ -1,16 +1,26 @@
 import {ArrowRight, Star} from 'lucide-react';
+import {DIFFICULTY_TIERS, getOpponentTierLabel} from '../game/difficulty';
 import {getCircuitMeta} from '../game/roster';
-import type {BoxerProfile, Opponent} from '../game/types';
+import type {BoxerProfile, DifficultyTier, Opponent} from '../game/types';
 import {BossPortrait, HeroPreviewCanvas} from './BossPortrait';
 
 interface IntroSplashProps {
   boxer: BoxerProfile;
   opponent: Opponent;
+  difficultyTier: DifficultyTier;
+  onChangeDifficulty: (tier: DifficultyTier) => void;
   onStartFight: () => void;
   onBack: () => void;
 }
 
-export function IntroSplash({boxer, opponent, onStartFight, onBack}: IntroSplashProps) {
+export function IntroSplash({
+  boxer,
+  opponent,
+  difficultyTier,
+  onChangeDifficulty,
+  onStartFight,
+  onBack,
+}: IntroSplashProps) {
   const circuit = getCircuitMeta(opponent.circuit);
 
   return (
@@ -74,6 +84,9 @@ export function IntroSplash({boxer, opponent, onStartFight, onBack}: IntroSplash
                     }`}
                   />
                 ))}
+                <span className="ml-2 text-xs font-bold text-[#F59E0B]">
+                  {getOpponentTierLabel(opponent.difficulty)}
+                </span>
               </div>
               <p className="mt-3 text-xs leading-relaxed text-white/80">
                 <strong className="text-[#F59E0B]">Corner Tip:</strong> {opponent.tellHint}
@@ -87,15 +100,39 @@ export function IntroSplash({boxer, opponent, onStartFight, onBack}: IntroSplash
             <span className="font-bold text-[#F59E0B]">Signature Combos</span>
             <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-white/85">
               <span>
-                <strong className="text-white">One-Two:</strong> Jab → Cross (1.35×)
+                <strong className="text-white">KO Finisher:</strong> Jab → Cross → Star (2.20× KO)
               </span>
               <span>
                 <strong className="text-[#38BDF8]">Slip-Strike:</strong> Slip L → Cross → L Hook (2.05× · +1 Star)
               </span>
               <span>
-                <strong className="text-[#F59E0B]">King:</strong> Jab → Jab → Cross → L Hook (2.25× · +1 Star)
+                <strong className="text-[#F59E0B]">Meteor KO:</strong> Jab → Cross → L Hook → Star (2.55× KO)
               </span>
             </div>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t-2 border-[#10131A] bg-[#0E1117] px-6 py-3 text-white">
+          <span className="text-xs font-bold text-white/80">Ring Difficulty</span>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {DIFFICULTY_TIERS.map((tier) => {
+              const selected = tier.id === difficultyTier;
+              return (
+                <button
+                  key={tier.id}
+                  type="button"
+                  onClick={() => onChangeDifficulty(tier.id)}
+                  className={`touch-btn min-h-[34px] border px-2.5 text-xs font-bold transition-colors ${
+                    selected
+                      ? 'border-white text-white'
+                      : 'border-white/20 bg-white/5 text-white/70 hover:text-white'
+                  }`}
+                  style={selected ? {backgroundColor: tier.accentColor} : undefined}
+                >
+                  {tier.shortLabel}
+                </button>
+              );
+            })}
           </div>
         </div>
 

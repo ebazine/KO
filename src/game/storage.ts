@@ -13,6 +13,7 @@ const DEFAULT_PROGRESS: PlayerProgress = {
   reducedMotion:
     typeof window !== 'undefined' &&
     window.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true,
+  difficultyTier: 'normal',
 };
 
 export function loadBoxer(): BoxerProfile {

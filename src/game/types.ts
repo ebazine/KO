@@ -1,5 +1,7 @@
 export type CircuitId = 'tv' | 'syndicate' | 'dictators';
 
+export type DifficultyTier = 'easy' | 'normal' | 'hard' | 'very-hard' | 'impossible';
+
 export type ScreenId = 'TITLE' | 'CIRCUITS' | 'STUDIO' | 'RECORDS' | 'INTRO' | 'FIGHT' | 'RESULT';
 
 export type HairStyle = 'spiky' | 'pompadour' | 'buzz' | 'ponytail' | 'afro' | 'slick';
@@ -69,7 +71,7 @@ export type BossAccessory =
 export interface Opponent {
   id: string;
   circuit: CircuitId;
-  rank: 1 | 2 | 3;
+  rank: number;
   name: string;
   title: string;
   difficulty: 1 | 2 | 3 | 4 | 5;
@@ -133,6 +135,7 @@ export interface PlayerProgress {
   totalKnockdowns: number;
   muted: boolean;
   reducedMotion: boolean;
+  difficultyTier: DifficultyTier;
 }
 
 export interface FightResult {
@@ -191,4 +194,8 @@ export interface HudSnapshot {
   roundBanner: string | null;
   getupTaps: number;
   getupNeeded: number;
+  koUpperReady?: boolean;
+  finishHimActive?: boolean;
+  groundPoundActive?: boolean;
+  replayActive?: boolean;
 }

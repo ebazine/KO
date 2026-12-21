@@ -126,7 +126,7 @@ export function TitleScreen({
               Choose Your Villain Circuit
             </h2>
             <p className="mt-1 text-sm text-[#525866]">
-              Nine over-the-top comic-book bosses across three escalating difficulty tiers.
+              {OPPONENTS.length} over-the-top comic-book bosses across Easy to Impossible difficulty tiers.
             </p>
           </div>
           <button

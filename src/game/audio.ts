@@ -268,6 +268,137 @@ class SoundEngine {
     osc.stop(now + 0.25);
   }
 
+  finishHimGong() {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const freqs = [92.5, 138.59, 185, 277.18];
+    freqs.forEach((f, idx) => {
+      const osc = ctx.createOscillator();
+      osc.type = idx === 0 ? 'sawtooth' : 'triangle';
+      osc.frequency.setValueAtTime(f, now);
+      osc.frequency.exponentialRampToValueAtTime(f * 0.88, now + 0.95);
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(idx === 0 ? 320 : 1200, now);
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(idx === 0 ? 0.28 : 0.12, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 1.0);
+      osc.connect(filter).connect(gain).connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 1.02);
+    });
+  }
+
+  brutalKo() {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+
+    // Massive sub-bass impact drop
+    const sub = ctx.createOscillator();
+    sub.type = 'sine';
+    sub.frequency.setValueAtTime(175, now);
+    sub.frequency.exponentialRampToValueAtTime(24, now + 0.72);
+    const sGain = ctx.createGain();
+    sGain.gain.setValueAtTime(0.45, now);
+    sGain.gain.exponentialRampToValueAtTime(0.001, now + 0.75);
+    sub.connect(sGain).connect(ctx.destination);
+    sub.start(now);
+    sub.stop(now + 0.78);
+
+    // Brutal comic crack/crunch noise burst
+    const crack = ctx.createBufferSource();
+    crack.buffer = this.noiseBuffer(ctx, 0.28);
+    const hp = ctx.createBiquadFilter();
+    hp.type = 'bandpass';
+    hp.frequency.setValueAtTime(1500, now);
+    hp.Q.value = 0.7;
+    const cGain = ctx.createGain();
+    cGain.gain.setValueAtTime(0.38, now);
+    cGain.gain.exponentialRampToValueAtTime(0.001, now + 0.29);
+    crack.connect(hp).connect(cGain).connect(ctx.destination);
+    crack.start(now);
+
+    // Dramatic screeching downward chord
+    const slam = ctx.createOscillator();
+    slam.type = 'sawtooth';
+    slam.frequency.setValueAtTime(420, now + 0.02);
+    slam.frequency.exponentialRampToValueAtTime(38, now + 0.65);
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(2200, now);
+    lp.frequency.exponentialRampToValueAtTime(160, now + 0.65);
+    const slGain = ctx.createGain();
+    slGain.gain.setValueAtTime(0.24, now + 0.02);
+    slGain.gain.exponentialRampToValueAtTime(0.001, now + 0.68);
+    slam.connect(lp).connect(slGain).connect(ctx.destination);
+    slam.start(now + 0.02);
+    slam.stop(now + 0.7);
+  }
+
+  groundPoundDrop() {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(140, now);
+    osc.frequency.exponentialRampToValueAtTime(34, now + 0.42);
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.4, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.45);
+    osc.connect(gain).connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.46);
+
+    const mat = ctx.createBufferSource();
+    mat.buffer = this.noiseBuffer(ctx, 0.25);
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(420, now);
+    const mGain = ctx.createGain();
+    mGain.gain.setValueAtTime(0.28, now);
+    mGain.gain.exponentialRampToValueAtTime(0.001, now + 0.26);
+    mat.connect(lp).connect(mGain).connect(ctx.destination);
+    mat.start(now);
+  }
+
+  groundPoundHit(hitIndex: number) {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const intensity = Math.min(1, 0.65 + hitIndex * 0.09);
+
+    // Heavy bone-rattling low thud
+    const osc = ctx.createOscillator();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(165 - hitIndex * 10, now);
+    osc.frequency.exponentialRampToValueAtTime(30, now + 0.22);
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(680 + hitIndex * 140, now);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.36 * intensity, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+    osc.connect(lp).connect(g).connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.25);
+
+    // Wet/crisp stylized manga smack + snap burst
+    const snap = ctx.createBufferSource();
+    snap.buffer = this.noiseBuffer(ctx, 0.16);
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(1250 + hitIndex * 220, now);
+    bp.Q.value = 1.1;
+    const sGain = ctx.createGain();
+    sGain.gain.setValueAtTime(0.32 * intensity, now);
+    sGain.gain.exponentialRampToValueAtTime(0.001, now + 0.17);
+    snap.connect(bp).connect(sGain).connect(ctx.destination);
+    snap.start(now);
+  }
+
   victory() {
     const ctx = this.ensureContext();
     if (!ctx) return;

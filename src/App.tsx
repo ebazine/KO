@@ -23,6 +23,7 @@ import {
 import type {
   BoxerProfile,
   CircuitId,
+  DifficultyTier,
   FightResult,
   Opponent,
   PlayerProgress,
@@ -80,6 +81,14 @@ export default function App() {
     });
   };
 
+  const handleChangeDifficulty = (tier: DifficultyTier) => {
+    setProgress((prev) => {
+      const next = {...prev, difficultyTier: tier};
+      saveProgress(next);
+      return next;
+    });
+  };
+
   const handleResetRecords = () => {
     const next: PlayerProgress = {
       ...progress,
@@ -97,6 +106,7 @@ export default function App() {
       <FightArena
         boxer={boxer}
         opponent={activeOpponent}
+        difficultyTier={progress.difficultyTier}
         muted={progress.muted}
         reducedMotion={progress.reducedMotion}
         onToggleMute={handleToggleMute}
@@ -216,6 +226,8 @@ export default function App() {
           <CircuitSelectScreen
             selectedCircuit={selectedCircuit}
             onChangeCircuit={setSelectedCircuit}
+            difficultyTier={progress.difficultyTier}
+            onChangeDifficulty={handleChangeDifficulty}
             progress={progress}
             onSelectOpponent={handleChallengeOpponent}
           />
@@ -245,6 +257,8 @@ export default function App() {
           <IntroSplash
             boxer={boxer}
             opponent={activeOpponent}
+            difficultyTier={progress.difficultyTier}
+            onChangeDifficulty={handleChangeDifficulty}
             onStartFight={() => setScreen('FIGHT')}
             onBack={() => setScreen('CIRCUITS')}
           />

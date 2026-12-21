@@ -1,3 +1,4 @@
+import {EXTRA_VILLAINS} from './extraVillains';
 import type {BoxerProfile, CircuitId, CircuitMeta, Opponent} from './types';
 
 export const HERO_KEYART_URL = '/src/assets/images/arena_hero_keyart_1797848854158.jpg';
@@ -121,7 +122,7 @@ export const OPPONENTS: Opponent[] = [
     idleSpeed: 1.0,
     attackDelayMin: 1550,
     attackDelayMax: 2300,
-    guardChance: 0.25,
+    guardChance: 0.36,
     counterHitsAllowed: 4,
     knockdownRecoveryBase: 3.2,
     patterns: [
@@ -197,7 +198,7 @@ export const OPPONENTS: Opponent[] = [
     idleSpeed: 1.25,
     attackDelayMin: 1250,
     attackDelayMax: 1950,
-    guardChance: 0.38,
+    guardChance: 0.44,
     counterHitsAllowed: 3,
     knockdownRecoveryBase: 4.5,
     patterns: [
@@ -380,7 +381,7 @@ export const OPPONENTS: Opponent[] = [
     idleSpeed: 1.2,
     attackDelayMin: 1200,
     attackDelayMax: 1850,
-    guardChance: 0.35,
+    guardChance: 0.44,
     counterHitsAllowed: 3,
     knockdownRecoveryBase: 4.8,
     patterns: [
@@ -883,6 +884,7 @@ export const OPPONENTS: Opponent[] = [
       },
     ],
   },
+  ...EXTRA_VILLAINS,
 ];
 
 export function getOpponentsByCircuit(circuit: CircuitId): Opponent[] {

@@ -1,4 +1,5 @@
 import {ArrowRight, RotateCcw} from 'lucide-react';
+import {getOpponentTierLabel} from '../game/difficulty';
 import {CIRCUITS, OPPONENTS} from '../game/roster';
 import {formatKoTime} from '../game/storage';
 import type {Opponent, PlayerProgress} from '../game/types';
@@ -97,7 +98,9 @@ export function RecordsScreen({
                 <tr key={boss.id} className="border-b border-[#10131A]/12 last:border-b-0">
                   <td className="px-4 py-3.5 font-bold text-[#10131A]">{boss.name}</td>
                   <td className="px-4 py-3.5 text-[#525866]">{circuitName}</td>
-                  <td className="px-4 py-3.5 font-mono-num text-[#525866]">{boss.difficulty}/5</td>
+                  <td className="px-4 py-3.5 text-xs font-bold text-[#525866]">
+                    {getOpponentTierLabel(boss.difficulty)}
+                  </td>
                   <td className="px-4 py-3.5 font-mono-num text-[#10131A]">
                     {rec?.wins ?? 0} - {rec?.losses ?? 0}
                   </td>
