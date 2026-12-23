@@ -155,8 +155,10 @@ export function getOpponentFightStyle(opponent: Opponent): FightStyleProfile {
   if (opponent.guardChance >= 0.44) id = 'turtle_tank';
   else if (opponent.build === 'titan' && h % 2 === 0) id = 'brawler';
   else if (opponent.attackDelayMax <= 1050 && h % 3 !== 0) id = 'pressure_swarmer';
-  else if (opponent.circuit === 'tv' && h % 3 === 1) id = 'showboat_trickster';
-  else if (opponent.circuit === 'dictators' && opponent.difficulty >= 4 && h % 2 === 1) id = 'sniper';
+  else if ((opponent.circuit === 'block' || opponent.circuit === 'subsector') && h % 3 === 1)
+    id = 'brawler';
+  else if ((opponent.circuit === 'regional' || opponent.circuit === 'world') && opponent.difficulty >= 4 && h % 2 === 1)
+    id = 'sniper';
   else id = STYLE_KEYS[h % STYLE_KEYS.length];
 
   const base = FIGHT_STYLE_PROFILES[id];
@@ -340,19 +342,19 @@ export function getOpponentAppearance(opponent: Opponent): OpponentAppearance {
     'classic_ink',
   ];
 
-  // Bias certain styles to circuit vibes while keeping broad variety across all 59 fighters
+  // Bias certain styles to journey stage prestige while keeping broad variety across all 42 fighters
   const outfit =
-    opponent.circuit === 'dictators' && h6 % 3 === 0
+    opponent.circuit === 'world' && h6 % 3 === 0
       ? 'royal_sash'
-      : opponent.circuit === 'syndicate' && h6 % 4 === 0
-        ? 'neon_tech'
+      : (opponent.circuit === 'country' || opponent.circuit === 'regional') && h6 % 4 === 0
+        ? 'vest_harness'
         : pick(outfitStyles, h6);
 
   const eyeStyle =
-    opponent.circuit === 'syndicate' && h3 % 4 === 0
-      ? 'cyber_lens'
-      : opponent.difficulty >= 5 && h3 % 3 === 0
-        ? 'glow_red'
+    opponent.circuit === 'world' && h3 % 4 === 0
+      ? 'glow_red'
+      : opponent.difficulty >= 4 && h3 % 3 === 0
+        ? 'fierce_gold'
         : pick(eyeStyles, h3);
 
   const headShape =

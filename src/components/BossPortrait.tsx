@@ -52,28 +52,40 @@ export function BossPortrait({
     canvas.height = h * dpr;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-    // Stylized manga card background
-    const bg = ctx.createRadialGradient(w * 0.5, h * 0.45, 16, w * 0.5, h * 0.45, 130);
-    bg.addColorStop(0, opponent.accentColor + '55');
-    bg.addColorStop(1, '#14171F');
+    // Stylized goofy manga card background
+    const bg = ctx.createRadialGradient(w * 0.5, h * 0.45, 16, w * 0.5, h * 0.45, 140);
+    bg.addColorStop(0, opponent.accentColor + '88');
+    bg.addColorStop(0.65, '#1D2433');
+    bg.addColorStop(1, '#10131A');
     ctx.fillStyle = bg;
     ctx.fillRect(0, 0, w, h);
 
-    // Subtle speed lines
+    // Comic halftone dots behind portrait
+    ctx.fillStyle = 'rgba(255,255,255,0.09)';
+    for (let hy = 10; hy < h; hy += 14) {
+      for (let hx = ((hy / 14) % 2) * 7; hx < w; hx += 14) {
+        ctx.beginPath();
+        ctx.arc(hx, hy, 2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    // Punchy manga speed rays
     ctx.save();
     ctx.translate(w * 0.5, h * 0.48);
-    ctx.strokeStyle = 'rgba(255,255,255,0.1)';
-    ctx.lineWidth = 2;
-    for (let i = 0; i < 18; i++) {
-      const a = (i / 18) * Math.PI * 2;
+    ctx.fillStyle = 'rgba(255,255,255,0.12)';
+    for (let i = 0; i < 16; i++) {
+      const a = (i / 16) * Math.PI * 2;
       ctx.beginPath();
-      ctx.moveTo(Math.cos(a) * 44, Math.sin(a) * 44);
-      ctx.lineTo(Math.cos(a) * 140, Math.sin(a) * 140);
-      ctx.stroke();
+      ctx.moveTo(Math.cos(a) * 46, Math.sin(a) * 46);
+      ctx.lineTo(Math.cos(a - 0.06) * 150, Math.sin(a - 0.06) * 150);
+      ctx.lineTo(Math.cos(a + 0.06) * 150, Math.sin(a + 0.06) * 150);
+      ctx.closePath();
+      ctx.fill();
     }
     ctx.restore();
 
-    drawBossCharacter(ctx, w * 0.5, h * 1.15, 0.78 / opponent.scale, opponent, makeStaticRenderState(0.4), true);
+    drawBossCharacter(ctx, w * 0.5, h * 1.18, 0.79 / opponent.scale, opponent, makeStaticRenderState(0.4), true);
   }, [opponent]);
 
   return (
@@ -143,12 +155,21 @@ export function HeroPreviewCanvas({
 
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-      // Manga paper aura card backdrop
+      // Manga paper aura card backdrop with comic halftone dots
       ctx.fillStyle = '#F4F1EA';
       ctx.fillRect(0, 0, w, h);
 
-      const glow = ctx.createRadialGradient(w * 0.5, h * 0.52, 18, w * 0.5, h * 0.52, 155);
-      glow.addColorStop(0, boxer.auraColor + '44');
+      ctx.fillStyle = 'rgba(16,19,26,0.06)';
+      for (let hy = 8; hy < h; hy += 14) {
+        for (let hx = ((hy / 14) % 2) * 7; hx < w; hx += 14) {
+          ctx.beginPath();
+          ctx.arc(hx, hy, 1.8, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+
+      const glow = ctx.createRadialGradient(w * 0.5, h * 0.52, 18, w * 0.5, h * 0.52, 160);
+      glow.addColorStop(0, boxer.auraColor + '55');
       glow.addColorStop(1, 'rgba(244,241,234,0)');
       ctx.fillStyle = glow;
       ctx.fillRect(0, 0, w, h);
@@ -156,15 +177,16 @@ export function HeroPreviewCanvas({
       // Dynamic ink speed burst behind hero
       ctx.save();
       ctx.translate(w * 0.5, h * 0.52);
-      const lines = active ? 26 : 12;
+      const lines = active ? 26 : 14;
       for (let i = 0; i < lines; i++) {
-        const a = (i / lines) * Math.PI * 2 + (active ? 0.08 : 0);
-        ctx.strokeStyle = active ? boxer.auraColor : 'rgba(16,19,26,0.12)';
-        ctx.lineWidth = active ? 3.5 : 2;
+        const a = (i / lines) * Math.PI * 2 + (active ? 0.08 : t * 0.15);
+        ctx.fillStyle = active ? boxer.auraColor : 'rgba(16,19,26,0.09)';
         ctx.beginPath();
-        ctx.moveTo(Math.cos(a) * (active ? 54 : 74), Math.sin(a) * (active ? 54 : 74));
-        ctx.lineTo(Math.cos(a) * 180, Math.sin(a) * 180);
-        ctx.stroke();
+        ctx.moveTo(Math.cos(a) * (active ? 50 : 72), Math.sin(a) * (active ? 50 : 72));
+        ctx.lineTo(Math.cos(a - 0.045) * 185, Math.sin(a - 0.045) * 185);
+        ctx.lineTo(Math.cos(a + 0.045) * 185, Math.sin(a + 0.045) * 185);
+        ctx.closePath();
+        ctx.fill();
       }
       ctx.restore();
 

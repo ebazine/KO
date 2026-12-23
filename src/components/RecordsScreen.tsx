@@ -1,6 +1,7 @@
 import {ArrowRight, RotateCcw} from 'lucide-react';
 import {getOpponentTierLabel} from '../game/difficulty';
-import {CIRCUITS, OPPONENTS} from '../game/roster';
+import {computeLevelInfo, isStageUnlocked} from '../game/progression';
+import {CIRCUITS, getOpponentIdsForStage, OPPONENTS} from '../game/roster';
 import {formatKoTime} from '../game/storage';
 import type {Opponent, PlayerProgress} from '../game/types';
 
@@ -18,16 +19,17 @@ export function RecordsScreen({
   onToggleReducedMotion,
 }: RecordsScreenProps) {
   const clearedCount = OPPONENTS.filter((o) => (progress.records[o.id]?.wins ?? 0) > 0).length;
+  const levelInfo = computeLevelInfo(progress.totalXp ?? 0);
 
   return (
     <div className="mx-auto w-full max-w-7xl px-4 pb-16 pt-6 sm:px-6 lg:px-8">
       <div className="flex flex-wrap items-end justify-between gap-4 border-b-2 border-[#10131A] pb-4">
         <div>
           <h1 className="font-display text-5xl font-black tracking-tight text-[#10131A]">
-            Fight Records
+            Career Records
           </h1>
           <p className="mt-1 text-sm text-[#525866]">
-            Saved locally on your device. Track KO times, grades, and circuit progress.
+            Saved locally on your device. Track your journey from Block to World Finals, KO times, and XP.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-3">
@@ -46,7 +48,7 @@ export function RecordsScreen({
             className="touch-btn inline-flex min-h-[42px] items-center gap-1.5 border-2 border-[#10131A] bg-white px-4 text-xs font-bold text-[#DC2626] hover:bg-[#FEF2F2]"
           >
             <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-            Clear Stats
+            Reset Career
           </button>
         </div>
       </div>
@@ -54,52 +56,60 @@ export function RecordsScreen({
       {/* Summary Row */}
       <div className="mt-6 grid grid-cols-2 gap-4 sm:grid-cols-4">
         <div className="border-2 border-[#10131A] bg-white p-4 manga-shadow-sm">
-          <p className="text-xs font-semibold text-[#525866]">Total Wins</p>
-          <p className="mt-1 font-mono-num text-3xl font-bold text-[#10131A]">{progress.totalWins}</p>
+          <p className="text-xs font-semibold text-[#525866]">Boxer Level</p>
+          <p className="mt-1 font-mono-num text-3xl font-bold text-[#10131A]">
+            Lv {levelInfo.level}
+          </p>
         </div>
         <div className="border-2 border-[#10131A] bg-white p-4 manga-shadow-sm">
-          <p className="text-xs font-semibold text-[#525866]">Total Losses</p>
-          <p className="mt-1 font-mono-num text-3xl font-bold text-[#10131A]">{progress.totalLosses}</p>
+          <p className="text-xs font-semibold text-[#525866]">Career W / L</p>
+          <p className="mt-1 font-mono-num text-3xl font-bold text-[#10131A]">
+            {progress.totalWins}-{progress.totalLosses}
+          </p>
         </div>
         <div className="border-2 border-[#10131A] bg-white p-4 manga-shadow-sm">
-          <p className="text-xs font-semibold text-[#525866]">Villains Cleared</p>
+          <p className="text-xs font-semibold text-[#525866]">Fighters Beaten</p>
           <p className="mt-1 font-mono-num text-3xl font-bold text-[#10131A]">
             {clearedCount}/{OPPONENTS.length}
           </p>
         </div>
         <div className="border-2 border-[#10131A] bg-white p-4 manga-shadow-sm">
-          <p className="text-xs font-semibold text-[#525866]">Knockdowns Dealt</p>
+          <p className="text-xs font-semibold text-[#525866]">Total Career XP</p>
           <p className="mt-1 font-mono-num text-3xl font-bold text-[#DC2626]">
-            {progress.totalKnockdowns}
+            {levelInfo.totalXp}
           </p>
         </div>
       </div>
 
       {/* Records Table */}
       <div className="mt-8 overflow-x-auto border-2 border-[#10131A] bg-white manga-shadow">
-        <table className="w-full min-w-[640px] border-collapse text-left text-sm">
+        <table className="w-full min-w-[700px] border-collapse text-left text-sm">
           <thead>
             <tr className="border-b-2 border-[#10131A] bg-[#10131A] text-xs font-semibold text-white">
               <th className="px-4 py-3">Opponent</th>
-              <th className="px-4 py-3">Circuit</th>
+              <th className="px-4 py-3">Stage</th>
+              <th className="px-4 py-3">Origin</th>
               <th className="px-4 py-3">Tier</th>
               <th className="px-4 py-3">W / L</th>
-              <th className="px-4 py-3">Best KO</th>
-              <th className="px-4 py-3">Best Combo</th>
+              <th className="px-4 py-3">Best Win</th>
               <th className="px-4 py-3">Grade</th>
               <th className="px-4 py-3 text-right">Action</th>
             </tr>
           </thead>
           <tbody>
-            {OPPONENTS.map((boss) => {
-              const rec = progress.records[boss.id];
-              const circuitName = CIRCUITS.find((c) => c.id === boss.circuit)?.shortName ?? boss.circuit;
+            {OPPONENTS.map((fighter) => {
+              const rec = progress.records[fighter.id];
+              const stageName = CIRCUITS.find((c) => c.id === fighter.stage)?.shortName ?? fighter.stage;
+              const unlocked = isStageUnlocked(fighter.stage, progress, getOpponentIdsForStage);
               return (
-                <tr key={boss.id} className="border-b border-[#10131A]/12 last:border-b-0">
-                  <td className="px-4 py-3.5 font-bold text-[#10131A]">{boss.name}</td>
-                  <td className="px-4 py-3.5 text-[#525866]">{circuitName}</td>
+                <tr key={fighter.id} className="border-b border-[#10131A]/12 last:border-b-0">
+                  <td className="px-4 py-3.5 font-bold text-[#10131A]">{fighter.name}</td>
+                  <td className="px-4 py-3.5 text-[#525866]">{stageName}</td>
+                  <td className="px-4 py-3.5 text-xs text-[#525866]">
+                    {fighter.city} ({fighter.countryCode})
+                  </td>
                   <td className="px-4 py-3.5 text-xs font-bold text-[#525866]">
-                    {getOpponentTierLabel(boss.difficulty)}
+                    {getOpponentTierLabel(fighter.difficulty)}
                   </td>
                   <td className="px-4 py-3.5 font-mono-num text-[#10131A]">
                     {rec?.wins ?? 0} - {rec?.losses ?? 0}
@@ -107,21 +117,22 @@ export function RecordsScreen({
                   <td className="px-4 py-3.5 font-mono-num text-[#10131A]">
                     {rec?.bestKoMs != null ? formatKoTime(rec.bestKoMs) : '—'}
                   </td>
-                  <td className="px-4 py-3.5 font-mono-num text-[#10131A]">
-                    {rec?.bestCombo ? `${rec.bestCombo} hit` : '—'}
-                  </td>
                   <td className="px-4 py-3.5 font-mono-num font-bold text-[#DC2626]">
                     {rec?.bestGrade ?? '—'}
                   </td>
                   <td className="px-4 py-3.5 text-right">
-                    <button
-                      type="button"
-                      onClick={() => onChallenge(boss)}
-                      className="touch-btn inline-flex min-h-[36px] items-center gap-1 text-xs font-bold text-[#DC2626] hover:underline"
-                    >
-                      Fight
-                      <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-                    </button>
+                    {unlocked ? (
+                      <button
+                        type="button"
+                        onClick={() => onChallenge(fighter)}
+                        className="touch-btn inline-flex min-h-[36px] items-center gap-1 text-xs font-bold text-[#DC2626] hover:underline"
+                      >
+                        Fight
+                        <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                      </button>
+                    ) : (
+                      <span className="text-xs text-[#525866]/70">Locked</span>
+                    )}
                   </td>
                 </tr>
               );

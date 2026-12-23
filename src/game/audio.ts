@@ -52,6 +52,56 @@ class SoundEngine {
     src.start(now);
   }
 
+  chargeTick(tier: 1 | 2) {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    osc.type = tier === 2 ? 'sawtooth' : 'triangle';
+    const base = tier === 2 ? 520 : 340;
+    osc.frequency.setValueAtTime(base, now);
+    osc.frequency.exponentialRampToValueAtTime(tier === 2 ? 980 : 540, now + (tier === 2 ? 0.14 : 0.1));
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(tier === 2 ? 2600 : 1400, now);
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(tier === 2 ? 0.15 : 0.1, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + (tier === 2 ? 0.16 : 0.12));
+    osc.connect(lp).connect(gain).connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + (tier === 2 ? 0.17 : 0.13));
+  }
+
+  heavyRelease(chargeRatio: number) {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const boost = Math.max(0.3, Math.min(1, chargeRatio));
+    const src = ctx.createBufferSource();
+    src.buffer = this.noiseBuffer(ctx, 0.2);
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(1100 + boost * 700, now);
+    bp.frequency.exponentialRampToValueAtTime(210, now + 0.19);
+    bp.Q.value = 1.1;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.24 + boost * 0.1, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
+    src.connect(bp).connect(g).connect(ctx.destination);
+    src.start(now);
+
+    const punchAir = ctx.createOscillator();
+    punchAir.type = 'triangle';
+    punchAir.frequency.setValueAtTime(210 + boost * 90, now);
+    punchAir.frequency.exponentialRampToValueAtTime(58, now + 0.16);
+    const pg = ctx.createGain();
+    pg.gain.setValueAtTime(0.16 + boost * 0.08, now);
+    pg.gain.exponentialRampToValueAtTime(0.001, now + 0.17);
+    punchAir.connect(pg).connect(ctx.destination);
+    punchAir.start(now);
+    punchAir.stop(now + 0.18);
+  }
+
   punchHit(heavy = false) {
     const ctx = this.ensureContext();
     if (!ctx) return;
@@ -397,6 +447,116 @@ class SoundEngine {
     sGain.gain.exponentialRampToValueAtTime(0.001, now + 0.17);
     snap.connect(bp).connect(sGain).connect(ctx.destination);
     snap.start(now);
+  }
+
+  bodyThud(heavy = false) {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+
+    // Deep hollow gut thump that knocks the wind out
+    const osc = ctx.createOscillator();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(heavy ? 128 : 148, now);
+    osc.frequency.exponentialRampToValueAtTime(34, now + (heavy ? 0.24 : 0.17));
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(heavy ? 0.42 : 0.3, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + (heavy ? 0.26 : 0.19));
+    osc.connect(gain).connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.28);
+
+    // Exhaled air whoosh ("oomph!")
+    const air = ctx.createBufferSource();
+    air.buffer = this.noiseBuffer(ctx, 0.18);
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(520, now);
+    bp.frequency.exponentialRampToValueAtTime(220, now + 0.17);
+    bp.Q.value = 1.6;
+    const aGain = ctx.createGain();
+    aGain.gain.setValueAtTime(heavy ? 0.22 : 0.15, now);
+    aGain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+    air.connect(bp).connect(aGain).connect(ctx.destination);
+    air.start(now);
+  }
+
+  superFlash() {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+
+    // Iconic Street Fighter-style resonant Super Art freeze chime + power surge!
+    const partials = [330, 493.88, 659.25, 987.77, 1318.5];
+    partials.forEach((f, idx) => {
+      const osc = ctx.createOscillator();
+      osc.type = idx % 2 === 0 ? 'sawtooth' : 'triangle';
+      osc.frequency.setValueAtTime(f * 0.85, now);
+      osc.frequency.exponentialRampToValueAtTime(f * 1.12, now + 0.12);
+      osc.frequency.exponentialRampToValueAtTime(f, now + 0.5);
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.setValueAtTime(3200, now);
+      lp.frequency.exponentialRampToValueAtTime(900, now + 0.52);
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.11 / (1 + idx * 0.25), now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.54);
+      osc.connect(lp).connect(gain).connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.56);
+    });
+
+    const sub = ctx.createOscillator();
+    sub.type = 'sine';
+    sub.frequency.setValueAtTime(160, now);
+    sub.frequency.exponentialRampToValueAtTime(36, now + 0.45);
+    const sGain = ctx.createGain();
+    sGain.gain.setValueAtTime(0.32, now);
+    sGain.gain.exponentialRampToValueAtTime(0.001, now + 0.48);
+    sub.connect(sGain).connect(ctx.destination);
+    sub.start(now);
+    sub.stop(now + 0.5);
+  }
+
+  ultraKoSoul() {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+
+    // Comical ascending celestial harp arpeggio as the cartoon soul floats up to the rafters!
+    const harpNotes = [523.25, 659.25, 783.99, 987.77, 1046.5, 1318.51, 1567.98];
+    harpNotes.forEach((freq, i) => {
+      const start = now + i * 0.11;
+      const osc = ctx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, start);
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.13, start);
+      gain.gain.exponentialRampToValueAtTime(0.001, start + 0.48);
+      osc.connect(gain).connect(ctx.destination);
+      osc.start(start);
+      osc.stop(start + 0.5);
+    });
+
+    // Gentle ghostly vibrato whistle rising upward
+    const ghost = ctx.createOscillator();
+    ghost.type = 'triangle';
+    ghost.frequency.setValueAtTime(440, now + 0.08);
+    ghost.frequency.exponentialRampToValueAtTime(880, now + 1.15);
+    const lfo = ctx.createOscillator();
+    lfo.frequency.value = 6.5;
+    const lfoGain = ctx.createGain();
+    lfoGain.gain.value = 18;
+    lfo.connect(lfoGain).connect(ghost.frequency);
+    const gGain = ctx.createGain();
+    gGain.gain.setValueAtTime(0.001, now + 0.08);
+    gGain.gain.linearRampToValueAtTime(0.09, now + 0.25);
+    gGain.gain.exponentialRampToValueAtTime(0.001, now + 1.25);
+    ghost.connect(gGain).connect(ctx.destination);
+    lfo.start(now + 0.08);
+    ghost.start(now + 0.08);
+    lfo.stop(now + 1.28);
+    ghost.stop(now + 1.28);
   }
 
   victory() {

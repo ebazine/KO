@@ -1,8 +1,25 @@
-export type CircuitId = 'tv' | 'syndicate' | 'dictators';
+export type StageId =
+  | 'block'
+  | 'subsector'
+  | 'district'
+  | 'state'
+  | 'country'
+  | 'regional'
+  | 'world';
+
+export type CircuitId = StageId;
 
 export type DifficultyTier = 'easy' | 'normal' | 'hard' | 'very-hard' | 'impossible';
 
-export type ScreenId = 'TITLE' | 'CIRCUITS' | 'STUDIO' | 'RECORDS' | 'INTRO' | 'FIGHT' | 'RESULT';
+export type ScreenId =
+  | 'TITLE'
+  | 'CIRCUITS'
+  | 'TRAINING'
+  | 'STUDIO'
+  | 'RECORDS'
+  | 'INTRO'
+  | 'FIGHT'
+  | 'RESULT';
 
 export type HairStyle = 'spiky' | 'pompadour' | 'buzz' | 'ponytail' | 'afro' | 'slick';
 export type BrowStyle = 'fierce' | 'calm' | 'cocky' | 'unibrow';
@@ -14,6 +31,8 @@ export interface BoxerStats {
   speed: number;
   stamina: number;
   chin: number;
+  guard: number;
+  reflex: number;
 }
 
 export interface BoxerProfile {
@@ -58,6 +77,11 @@ export interface AttackPattern {
 }
 
 export type BossAccessory =
+  | 'none'
+  | 'headband'
+  | 'sweatband'
+  | 'headgear'
+  | 'scar_tape'
   | 'shades_pomp'
   | 'monocle_cape'
   | 'tv_visor'
@@ -70,10 +94,15 @@ export type BossAccessory =
 
 export interface Opponent {
   id: string;
-  circuit: CircuitId;
+  circuit: StageId;
+  stage: StageId;
   rank: number;
   name: string;
   title: string;
+  country: string;
+  countryCode: string;
+  flag: string;
+  city: string;
   difficulty: 1 | 2 | 3 | 4 | 5;
   height: string;
   weight: string;
@@ -107,17 +136,21 @@ export interface Opponent {
 }
 
 export interface CircuitMeta {
-  id: CircuitId;
+  id: StageId;
+  stageNumber: number;
   name: string;
   shortName: string;
   subtitle: string;
   description: string;
+  scopeLabel: string;
   bannerUrl: string;
   ringColor: string;
   ropeColor: string;
   matColor: string;
   accentColor: string;
   tierLabel: string;
+  winsRequiredToUnlockNext: number;
+  baseXpReward: number;
 }
 
 export interface FightRecord {
@@ -133,9 +166,12 @@ export interface PlayerProgress {
   totalWins: number;
   totalLosses: number;
   totalKnockdowns: number;
+  totalXp: number;
   muted: boolean;
   reducedMotion: boolean;
   difficultyTier: DifficultyTier;
+  journeyCompleted?: boolean;
+  trainingCompleted?: boolean;
 }
 
 export interface JudgeRoundCard {
@@ -153,7 +189,7 @@ export interface JudgeTotalCard {
 export interface FightResult {
   opponentId: string;
   victory: boolean;
-  method: 'KO' | 'TKO' | 'DECISION' | 'DEFEAT';
+  method: 'ULTRA KO' | 'KO' | 'TKO' | 'DECISION' | 'DEFEAT';
   elapsedMs: number;
   round: number;
   heroKnockdowns: number;
@@ -165,6 +201,12 @@ export interface FightResult {
   grade: 'S' | 'A' | 'B' | 'C';
   isNewBest: boolean;
   score: number;
+  xpGained?: number;
+  leveledUp?: boolean;
+  newLevel?: number;
+  pointsGained?: number;
+  stageUnlocked?: StageId | null;
+  journeyCompletedNow?: boolean;
   judgeCards?: JudgeRoundCard[];
   judgeTotals?: JudgeTotalCard[];
   decisionType?: 'UNANIMOUS' | 'SPLIT' | 'MAJORITY' | 'DRAW';
@@ -192,6 +234,9 @@ export interface HudSnapshot {
   heroKnockdowns: number;
   bossHp: number;
   bossMaxHp: number;
+  bossStamina: number;
+  bossMaxStamina: number;
+  bossFatigued: boolean;
   bossKnockdowns: number;
   bossStateLabel: string;
   bossTellDir: 'left' | 'right' | 'duck' | 'star' | null;
@@ -210,9 +255,13 @@ export interface HudSnapshot {
   getupTaps: number;
   getupNeeded: number;
   koUpperReady?: boolean;
+  ultraKoReady?: boolean;
+  ultraKoActive?: boolean;
   finishHimActive?: boolean;
   groundPoundActive?: boolean;
   replayActive?: boolean;
+  heroChargeAction?: 'PUNCH_HL' | 'PUNCH_HR' | 'PUNCH_BL' | 'PUNCH_BR' | null;
+  heroChargeRatio?: number;
   judgeHeroScore?: number;
   judgeBossScore?: number;
 }

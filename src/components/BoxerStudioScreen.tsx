@@ -2,31 +2,41 @@ import {Check, Minus, Plus, RotateCcw, Sparkles} from 'lucide-react';
 import {useState} from 'react';
 import {soundEngine} from '../game/audio';
 import {
+  BASE_STAT_VALUE,
+  computeLevelInfo,
+  getOverallRating,
+  getTotalAttributePool,
+  getUsedAttributePoints,
+  MAX_STAT_VALUE,
+  POINTS_PER_LEVEL,
+  POINTS_PER_STAGE_UNLOCK,
+} from '../game/progression';
+import {
   ACCENT_COLORS,
-  BASE_STAT,
   DEFAULT_BOXER,
+  getOpponentIdsForStage,
   GLOVE_OPTIONS,
   HAIR_COLORS,
   HAIR_OPTIONS,
-  MAX_SINGLE_STAT,
   SKIN_TONES,
-  STAT_BONUS_POOL,
-  getUsedStatPoints,
 } from '../game/roster';
-import type {BoxerProfile, BoxerStats, BrowStyle, ShortsStyle} from '../game/types';
+import type {BoxerProfile, BoxerStats, BrowStyle, PlayerProgress, ShortsStyle} from '../game/types';
 import {HeroPreviewCanvas} from './BossPortrait';
 
 interface BoxerStudioScreenProps {
   boxer: BoxerProfile;
+  progress: PlayerProgress;
   onSave: (next: BoxerProfile) => void;
   onEnterRing: (next: BoxerProfile) => void;
 }
 
 const STAT_META: {key: keyof BoxerStats; label: string; hint: string}[] = [
-  {key: 'power', label: 'Power', hint: 'Increases jab, body, and Star Uppercut damage.'},
-  {key: 'speed', label: 'Speed', hint: 'Quicker punch snaps and tighter dodge recovery.'},
-  {key: 'stamina', label: 'Stamina', hint: 'Raises max hearts and prevents fatigue.'},
-  {key: 'chin', label: 'Chin', hint: 'Boosts max HP and block durability.'},
+  {key: 'power', label: 'Power', hint: 'Increases jab, hook, body, and Star Uppercut damage.'},
+  {key: 'speed', label: 'Speed', hint: 'Faster punch snaps and quicker combo rhythm.'},
+  {key: 'stamina', label: 'Stamina', hint: 'Higher max stamina bar and less fatigue.'},
+  {key: 'chin', label: 'Chin', hint: 'Boosts max HP to absorb championship shots.'},
+  {key: 'guard', label: 'Guard', hint: 'Wider parry window and less chip damage on block.'},
+  {key: 'reflex', label: 'Reflex', hint: 'Wider perfect-slip window and sharper dodge speed.'},
 ];
 
 const BROW_OPTIONS: {id: BrowStyle; label: string}[] = [
@@ -43,14 +53,17 @@ const SHORTS_OPTIONS: {id: ShortsStyle; label: string}[] = [
   {id: 'classic', label: 'Classic'},
 ];
 
-export function BoxerStudioScreen({boxer, onSave, onEnterRing}: BoxerStudioScreenProps) {
+export function BoxerStudioScreen({boxer, progress, onSave, onEnterRing}: BoxerStudioScreenProps) {
   const [draft, setDraft] = useState<BoxerProfile>(boxer);
   const [punchTrigger, setPunchTrigger] = useState(0);
   const [comboTrigger, setComboTrigger] = useState(0);
   const [savedNote, setSavedNote] = useState(false);
 
-  const usedPoints = getUsedStatPoints(draft.stats);
-  const remaining = STAT_BONUS_POOL - usedPoints;
+  const levelInfo = computeLevelInfo(progress.totalXp ?? 0);
+  const totalPool = getTotalAttributePool(progress, getOpponentIdsForStage);
+  const usedPoints = getUsedAttributePoints(draft.stats);
+  const remaining = Math.max(0, totalPool - usedPoints);
+  const ovr = getOverallRating(draft.stats);
 
   const triggerPreviewPunch = () => {
     setPunchTrigger((n) => n + 1);
@@ -76,7 +89,7 @@ export function BoxerStudioScreen({boxer, onSave, onEnterRing}: BoxerStudioScree
     setDraft((prev) => {
       const current = prev.stats[key];
       const nextVal = current + delta;
-      if (nextVal < BASE_STAT || nextVal > MAX_SINGLE_STAT) return prev;
+      if (nextVal < BASE_STAT_VALUE || nextVal > MAX_STAT_VALUE) return prev;
       if (delta > 0 && remaining <= 0) return prev;
       return {
         ...prev,
@@ -86,6 +99,21 @@ export function BoxerStudioScreen({boxer, onSave, onEnterRing}: BoxerStudioScree
         },
       };
     });
+  };
+
+  const handleResetStats = () => {
+    setSavedNote(false);
+    setDraft((prev) => ({
+      ...prev,
+      stats: {
+        power: BASE_STAT_VALUE,
+        speed: BASE_STAT_VALUE,
+        stamina: BASE_STAT_VALUE,
+        chin: BASE_STAT_VALUE,
+        guard: BASE_STAT_VALUE,
+        reflex: BASE_STAT_VALUE,
+      },
+    }));
   };
 
   const handleSave = () => {
@@ -118,7 +146,7 @@ export function BoxerStudioScreen({boxer, onSave, onEnterRing}: BoxerStudioScree
             Boxer Studio
           </h1>
           <p className="mt-1 text-sm text-[#525866]">
-            Customize your hero&apos;s manga silhouette, signature gloves, and 10 stat points.
+            Level {levelInfo.level} · OVR {ovr} · Earn +{POINTS_PER_LEVEL} points per level up and +{POINTS_PER_STAGE_UNLOCK} on every stage unlock.
           </p>
         </div>
         <div className="flex items-center gap-3">
@@ -131,7 +159,7 @@ export function BoxerStudioScreen({boxer, onSave, onEnterRing}: BoxerStudioScree
             className="touch-btn inline-flex min-h-[42px] items-center gap-2 border-2 border-[#10131A] bg-white px-4 py-2 text-xs font-bold text-[#10131A] hover:bg-[#E7E2D7]"
           >
             <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-            Reset
+            Default Look
           </button>
           <button
             type="button"
@@ -152,7 +180,7 @@ export function BoxerStudioScreen({boxer, onSave, onEnterRing}: BoxerStudioScree
       </div>
 
       <div className="mt-6 grid gap-6 lg:grid-cols-12">
-        {/* Live Preview Column */}
+        {/* Live Preview & Attributes Column */}
         <div className="flex flex-col gap-4 lg:sticky lg:top-24 lg:col-span-5 lg:self-start">
           <div className="overflow-hidden border-2 border-[#10131A] bg-[#F4F1EA] manga-shadow">
             <div className="flex items-center justify-between border-b-2 border-[#10131A] bg-white px-4 py-3">
@@ -160,7 +188,9 @@ export function BoxerStudioScreen({boxer, onSave, onEnterRing}: BoxerStudioScree
                 <p className="font-display text-2xl font-black leading-none text-[#10131A]">
                   {draft.name || 'Unnamed Fighter'}
                 </p>
-                <p className="mt-0.5 text-xs text-[#525866]">{draft.nickname || 'Rising Contender'}</p>
+                <p className="mt-0.5 text-xs text-[#525866]">
+                  Lv {levelInfo.level} · {draft.nickname || 'Rising Contender'}
+                </p>
               </div>
               <div className="flex items-center gap-1.5">
                 <button
@@ -176,7 +206,7 @@ export function BoxerStudioScreen({boxer, onSave, onEnterRing}: BoxerStudioScree
                   className="touch-btn inline-flex min-h-[38px] items-center gap-1.5 border-2 border-[#10131A] bg-[#F59E0B] px-3 py-1 text-xs font-bold text-[#10131A] active:scale-95"
                 >
                   <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-                  Test Combo
+                  Combo
                 </button>
               </div>
             </div>
@@ -189,25 +219,50 @@ export function BoxerStudioScreen({boxer, onSave, onEnterRing}: BoxerStudioScree
             </div>
           </div>
 
-          {/* Stat Pool Allocation Card */}
+          {/* Level & Attribute Allocation Card */}
           <div className="border-2 border-[#10131A] bg-white p-5 manga-shadow">
-            <div className="flex items-baseline justify-between border-b border-[#10131A]/15 pb-3">
-              <h2 className="font-display text-3xl font-black text-[#10131A]">Fight Stats</h2>
-              <span className="font-mono-num text-xs font-bold text-[#525866]">
-                Points left:{' '}
-                <strong className={remaining > 0 ? 'text-[#DC2626]' : 'text-[#10131A]'}>
-                  {remaining}
-                </strong>
-                /{STAT_BONUS_POOL}
-              </span>
+            <div className="flex items-baseline justify-between gap-2 border-b border-[#10131A]/15 pb-3">
+              <div>
+                <h2 className="font-display text-3xl font-black leading-none text-[#10131A]">
+                  Attributes
+                </h2>
+                <p className="mt-1 font-mono-num text-[11px] text-[#525866]">
+                  XP {levelInfo.xpIntoLevel}/{levelInfo.xpNeeded} to Lv {levelInfo.level + 1}
+                </p>
+              </div>
+              <div className="text-right">
+                <span className="font-mono-num text-xs font-bold text-[#525866]">
+                  Unspent:{' '}
+                  <strong className={remaining > 0 ? 'text-[#DC2626]' : 'text-[#10131A]'}>
+                    {remaining}
+                  </strong>
+                  /{totalPool}
+                </span>
+                <button
+                  type="button"
+                  onClick={handleResetStats}
+                  className="mt-1 block text-right text-[11px] font-bold text-[#525866] underline hover:text-[#DC2626]"
+                >
+                  Respec points
+                </button>
+              </div>
             </div>
+
+            <div className="mt-3 h-2 w-full overflow-hidden border border-[#10131A] bg-[#F4F1EA]">
+              <div
+                className="h-full bg-[#DC2626] transition-[width] duration-300"
+                style={{width: `${Math.round(levelInfo.progressRatio * 100)}%`}}
+              />
+            </div>
+
             <div className="mt-4 space-y-4">
               {STAT_META.map(({key, label, hint}) => {
                 const value = draft.stats[key];
+                const barPct = Math.min(100, Math.round((value / MAX_STAT_VALUE) * 100));
                 return (
                   <div key={key}>
                     <div className="flex items-center justify-between gap-2">
-                      <div>
+                      <div className="min-w-0">
                         <span className="text-sm font-bold text-[#10131A]">{label}</span>
                         <p className="text-xs text-[#525866]">{hint}</p>
                       </div>
@@ -215,19 +270,19 @@ export function BoxerStudioScreen({boxer, onSave, onEnterRing}: BoxerStudioScree
                         <button
                           type="button"
                           onClick={() => adjustStat(key, -1)}
-                          disabled={value <= BASE_STAT}
+                          disabled={value <= BASE_STAT_VALUE}
                           aria-label={`Decrease ${label}`}
                           className="touch-btn flex h-9 w-9 items-center justify-center border-2 border-[#10131A] bg-[#F4F1EA] text-[#10131A] disabled:opacity-35"
                         >
                           <Minus className="h-4 w-4" />
                         </button>
-                        <span className="font-mono-num w-6 text-center text-sm font-bold text-[#10131A]">
+                        <span className="font-mono-num w-7 text-center text-sm font-bold text-[#10131A]">
                           {value}
                         </span>
                         <button
                           type="button"
                           onClick={() => adjustStat(key, 1)}
-                          disabled={value >= MAX_SINGLE_STAT || remaining <= 0}
+                          disabled={value >= MAX_STAT_VALUE || remaining <= 0}
                           aria-label={`Increase ${label}`}
                           className="touch-btn flex h-9 w-9 items-center justify-center border-2 border-[#10131A] bg-[#F59E0B] text-[#10131A] disabled:opacity-35"
                         >
@@ -235,15 +290,11 @@ export function BoxerStudioScreen({boxer, onSave, onEnterRing}: BoxerStudioScree
                         </button>
                       </div>
                     </div>
-                    <div className="mt-2 grid grid-cols-10 gap-1">
-                      {Array.from({length: 10}).map((_, i) => (
-                        <div
-                          key={i}
-                          className={`h-2 border border-[#10131A] ${
-                            i < value ? 'bg-[#DC2626]' : 'bg-[#F4F1EA]'
-                          }`}
-                        />
-                      ))}
+                    <div className="mt-2 h-2.5 w-full overflow-hidden border border-[#10131A] bg-[#F4F1EA]">
+                      <div
+                        className="h-full bg-[#DC2626] transition-[width] duration-200"
+                        style={{width: `${barPct}%`}}
+                      />
                     </div>
                   </div>
                 );

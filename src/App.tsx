@@ -11,8 +11,20 @@ import {IntroSplash} from './components/IntroSplash';
 import {RecordsScreen} from './components/RecordsScreen';
 import {ResultScreen} from './components/ResultScreen';
 import {TitleScreen} from './components/TitleScreen';
+import {TrainingGym} from './components/TrainingGym';
 import {soundEngine} from './game/audio';
-import {getOpponentById, getOpponentsByCircuit, OPPONENTS} from './game/roster';
+import {preloadStageBackdrops} from './game/renderer';
+import {
+  getUnspentAttributePoints,
+  isStageUnlocked,
+} from './game/progression';
+import {
+  DEFAULT_BOXER,
+  getOpponentById,
+  getOpponentIdsForStage,
+  getOpponentsByCircuit,
+  OPPONENTS,
+} from './game/roster';
 import {
   applyFightResult,
   loadBoxer,
@@ -22,25 +34,31 @@ import {
 } from './game/storage';
 import type {
   BoxerProfile,
-  CircuitId,
   DifficultyTier,
   FightResult,
   Opponent,
   PlayerProgress,
   ScreenId,
+  StageId,
 } from './game/types';
 
 export default function App() {
   const [screen, setScreen] = useState<ScreenId>('TITLE');
   const [boxer, setBoxer] = useState<BoxerProfile>(() => loadBoxer());
   const [progress, setProgress] = useState<PlayerProgress>(() => loadProgress());
-  const [selectedCircuit, setSelectedCircuit] = useState<CircuitId>('tv');
+  const [selectedStage, setSelectedStage] = useState<StageId>('block');
   const [activeOpponent, setActiveOpponent] = useState<Opponent>(() => OPPONENTS[0]);
   const [lastResult, setLastResult] = useState<FightResult | null>(null);
 
   useEffect(() => {
+    preloadStageBackdrops();
+  }, []);
+
+  useEffect(() => {
     soundEngine.setMuted(progress.muted);
   }, [progress.muted]);
+
+  const unspentPoints = getUnspentAttributePoints(boxer.stats, progress, getOpponentIdsForStage);
 
   const handleSaveBoxer = (next: BoxerProfile) => {
     setBoxer(next);
@@ -48,20 +66,36 @@ export default function App() {
   };
 
   const handleChallengeOpponent = (opponent: Opponent) => {
-    setSelectedCircuit(opponent.circuit);
+    setSelectedStage(opponent.stage);
     setActiveOpponent(opponent);
     setScreen('INTRO');
   };
 
   const handleQuickFight = () => {
-    const nextUndefeated = OPPONENTS.find((o) => (progress.records[o.id]?.wins ?? 0) === 0);
-    handleChallengeOpponent(nextUndefeated ?? getOpponentsByCircuit(selectedCircuit)[0]);
+    const nextUndefeated = OPPONENTS.find(
+      (o) =>
+        isStageUnlocked(o.stage, progress, getOpponentIdsForStage) &&
+        (progress.records[o.id]?.wins ?? 0) === 0,
+    );
+    const fallbackStage = isStageUnlocked(selectedStage, progress, getOpponentIdsForStage)
+      ? selectedStage
+      : 'block';
+    handleChallengeOpponent(nextUndefeated ?? getOpponentsByCircuit(fallbackStage)[0]);
   };
 
   const handleFightFinish = (result: FightResult) => {
-    const {nextProgress, isNewBest} = applyFightResult(progress, result);
-    setProgress(nextProgress);
-    setLastResult({...result, isNewBest});
+    const outcome = applyFightResult(progress, result);
+    setProgress(outcome.nextProgress);
+    setLastResult({
+      ...result,
+      isNewBest: outcome.isNewBest,
+      xpGained: outcome.xpGained,
+      leveledUp: outcome.leveledUp,
+      newLevel: outcome.newLevel,
+      pointsGained: outcome.pointsGained,
+      stageUnlocked: outcome.stageUnlocked,
+      journeyCompletedNow: outcome.journeyCompletedNow,
+    });
     setScreen('RESULT');
   };
 
@@ -89,6 +123,19 @@ export default function App() {
     });
   };
 
+  const handleCompleteTraining = () => {
+    setProgress((prev) => {
+      if (prev.trainingCompleted) return prev;
+      const next: PlayerProgress = {
+        ...prev,
+        trainingCompleted: true,
+        totalXp: (prev.totalXp ?? 0) + 120,
+      };
+      saveProgress(next);
+      return next;
+    });
+  };
+
   const handleResetRecords = () => {
     const next: PlayerProgress = {
       ...progress,
@@ -96,9 +143,15 @@ export default function App() {
       totalWins: 0,
       totalLosses: 0,
       totalKnockdowns: 0,
+      totalXp: 0,
+      journeyCompleted: false,
+      trainingCompleted: false,
     };
     setProgress(next);
     saveProgress(next);
+    setBoxer(DEFAULT_BOXER);
+    saveBoxer(DEFAULT_BOXER);
+    setSelectedStage('block');
   };
 
   if (screen === 'FIGHT') {
@@ -149,7 +202,16 @@ export default function App() {
                 screen === 'CIRCUITS' ? 'text-[#10131A] underline decoration-[#DC2626] decoration-2 underline-offset-4' : ''
               }`}
             >
-              Circuits
+              Journey
+            </button>
+            <button
+              type="button"
+              onClick={() => setScreen('TRAINING')}
+              className={`whitespace-nowrap shrink-0 transition-colors hover:text-[#10131A] ${
+                screen === 'TRAINING' ? 'text-[#10131A] underline decoration-[#DC2626] decoration-2 underline-offset-4' : ''
+              }`}
+            >
+              Training
             </button>
             <button
               type="button"
@@ -158,7 +220,7 @@ export default function App() {
                 screen === 'STUDIO' ? 'text-[#10131A] underline decoration-[#DC2626] decoration-2 underline-offset-4' : ''
               }`}
             >
-              Boxer Studio
+              {unspentPoints > 0 ? `Studio (+${unspentPoints})` : 'Studio'}
             </button>
             <button
               type="button"
@@ -176,21 +238,22 @@ export default function App() {
             onClick={handleQuickFight}
             className="touch-btn inline-flex min-h-[40px] items-center whitespace-nowrap shrink-0 border-2 border-[#10131A] bg-[#DC2626] px-4 py-1.5 text-xs font-bold text-white manga-shadow-sm transition-transform hover:-translate-y-0.5 hover:bg-[#B91C1C]"
           >
-            Enter Ring
+            Next Bout
           </button>
         </div>
 
         {/* Compact Mobile Sub-nav */}
         <nav
           aria-label="Mobile navigation"
-          className="grid grid-cols-4 border-t border-[#10131A]/15 bg-white text-xs font-bold md:hidden"
+          className="grid grid-cols-5 border-t border-[#10131A]/15 bg-white text-[11px] font-bold md:hidden"
         >
           {(
             [
               ['TITLE', 'Home'],
-              ['CIRCUITS', 'Circuits'],
-              ['STUDIO', 'Studio'],
-              ['RECORDS', 'Records'],
+              ['CIRCUITS', 'Journey'],
+              ['TRAINING', 'Gym'],
+              ['STUDIO', unspentPoints > 0 ? `Stat+${unspentPoints}` : 'Studio'],
+              ['RECORDS', 'Stats'],
             ] as [ScreenId, string][]
           ).map(([id, label]) => (
             <button
@@ -213,19 +276,33 @@ export default function App() {
             boxer={boxer}
             progress={progress}
             onStartQuickFight={handleQuickFight}
-            onSelectCircuit={(cid) => {
-              setSelectedCircuit(cid);
+            onSelectCircuit={(sid) => {
+              setSelectedStage(sid);
               setScreen('CIRCUITS');
             }}
+            onOpenTraining={() => setScreen('TRAINING')}
             onOpenStudio={() => setScreen('STUDIO')}
             onOpenRecords={() => setScreen('RECORDS')}
           />
         )}
 
+        {screen === 'TRAINING' && (
+          <TrainingGym
+            boxer={boxer}
+            alreadyCompleted={Boolean(progress.trainingCompleted)}
+            muted={progress.muted}
+            reducedMotion={progress.reducedMotion}
+            onToggleMute={handleToggleMute}
+            onCompleteTraining={handleCompleteTraining}
+            onExit={() => setScreen('TITLE')}
+            onStartJourney={() => setScreen('CIRCUITS')}
+          />
+        )}
+
         {screen === 'CIRCUITS' && (
           <CircuitSelectScreen
-            selectedCircuit={selectedCircuit}
-            onChangeCircuit={setSelectedCircuit}
+            selectedCircuit={selectedStage}
+            onChangeCircuit={setSelectedStage}
             difficultyTier={progress.difficultyTier}
             onChangeDifficulty={handleChangeDifficulty}
             progress={progress}
@@ -236,6 +313,7 @@ export default function App() {
         {screen === 'STUDIO' && (
           <BoxerStudioScreen
             boxer={boxer}
+            progress={progress}
             onSave={handleSaveBoxer}
             onEnterRing={(next) => {
               handleSaveBoxer(next);

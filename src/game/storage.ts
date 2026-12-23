@@ -1,19 +1,30 @@
-import {DEFAULT_BOXER} from './roster';
-import type {BoxerProfile, FightResult, PlayerProgress} from './types';
+import {
+  POINTS_PER_LEVEL,
+  POINTS_PER_STAGE_UNLOCK,
+  calculateFightXp,
+  computeLevelInfo,
+  getUnlockedStageCount,
+  STAGE_ORDER,
+} from './progression';
+import {DEFAULT_BOXER, getOpponentById, getOpponentIdsForStage} from './roster';
+import type {BoxerProfile, FightResult, PlayerProgress, StageId} from './types';
 
-const BOXER_KEY = 'iron_ink_ko_boxer_v1';
-const PROGRESS_KEY = 'iron_ink_ko_progress_v1';
+const BOXER_KEY = 'iron_ink_ko_boxer_v2';
+const PROGRESS_KEY = 'iron_ink_ko_progress_v2';
 
 const DEFAULT_PROGRESS: PlayerProgress = {
   records: {},
   totalWins: 0,
   totalLosses: 0,
   totalKnockdowns: 0,
+  totalXp: 0,
   muted: false,
   reducedMotion:
     typeof window !== 'undefined' &&
     window.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true,
   difficultyTier: 'normal',
+  journeyCompleted: false,
+  trainingCompleted: false,
 };
 
 export function loadBoxer(): BoxerProfile {
@@ -27,6 +38,8 @@ export function loadBoxer(): BoxerProfile {
       stats: {
         ...DEFAULT_BOXER.stats,
         ...(parsed.stats ?? {}),
+        guard: parsed.stats?.guard ?? DEFAULT_BOXER.stats.guard,
+        reflex: parsed.stats?.reflex ?? DEFAULT_BOXER.stats.reflex,
       },
     };
   } catch {
@@ -50,6 +63,7 @@ export function loadProgress(): PlayerProgress {
     return {
       ...DEFAULT_PROGRESS,
       ...parsed,
+      totalXp: typeof parsed.totalXp === 'number' ? parsed.totalXp : 0,
       records: parsed.records ?? {},
     };
   } catch {
@@ -75,7 +89,16 @@ const GRADE_RANK: Record<'S' | 'A' | 'B' | 'C', number> = {
 export function applyFightResult(
   progress: PlayerProgress,
   result: FightResult,
-): {nextProgress: PlayerProgress; isNewBest: boolean} {
+): {
+  nextProgress: PlayerProgress;
+  isNewBest: boolean;
+  xpGained: number;
+  leveledUp: boolean;
+  newLevel: number;
+  pointsGained: number;
+  stageUnlocked: StageId | null;
+  journeyCompletedNow: boolean;
+} {
   const prev = progress.records[result.opponentId] ?? {
     wins: 0,
     losses: 0,
@@ -83,6 +106,13 @@ export function applyFightResult(
     bestGrade: null,
     bestCombo: 0,
   };
+
+  const opp = getOpponentById(result.opponentId);
+  const isFirstWin = result.victory && prev.wins === 0;
+  const xpGained = calculateFightXp(opp.stage, progress.difficultyTier, result, isFirstWin);
+
+  const prevLevel = computeLevelInfo(progress.totalXp ?? 0).level;
+  const prevUnlockedCount = getUnlockedStageCount(progress, getOpponentIdsForStage);
 
   let isNewBest = false;
   let bestKoMs = prev.bestKoMs;
@@ -99,11 +129,20 @@ export function applyFightResult(
     }
   }
 
+  const nextXp = (progress.totalXp ?? 0) + xpGained;
+  const nextLevel = computeLevelInfo(nextXp).level;
+  const leveledUp = nextLevel > prevLevel;
+
+  const isWorldFinalWin = result.victory && opp.id === 'wld-dmitri-kuznetsov';
+  const journeyCompletedNow = !progress.journeyCompleted && isWorldFinalWin;
+
   const nextProgress: PlayerProgress = {
     ...progress,
     totalWins: progress.totalWins + (result.victory ? 1 : 0),
     totalLosses: progress.totalLosses + (result.victory ? 0 : 1),
     totalKnockdowns: progress.totalKnockdowns + result.bossKnockdowns,
+    totalXp: nextXp,
+    journeyCompleted: progress.journeyCompleted || isWorldFinalWin,
     records: {
       ...progress.records,
       [result.opponentId]: {
@@ -116,8 +155,25 @@ export function applyFightResult(
     },
   };
 
+  const nextUnlockedCount = getUnlockedStageCount(nextProgress, getOpponentIdsForStage);
+  const stagesNewlyUnlocked = Math.max(0, nextUnlockedCount - prevUnlockedCount);
+  const stageUnlocked =
+    stagesNewlyUnlocked > 0 ? STAGE_ORDER[Math.min(STAGE_ORDER.length - 1, nextUnlockedCount - 1)] : null;
+  const pointsGained =
+    Math.max(0, nextLevel - prevLevel) * POINTS_PER_LEVEL +
+    stagesNewlyUnlocked * POINTS_PER_STAGE_UNLOCK;
+
   saveProgress(nextProgress);
-  return {nextProgress, isNewBest};
+  return {
+    nextProgress,
+    isNewBest,
+    xpGained,
+    leveledUp,
+    newLevel: nextLevel,
+    pointsGained,
+    stageUnlocked,
+    journeyCompletedNow,
+  };
 }
 
 export function formatKoTime(ms: number): string {

@@ -64,6 +64,18 @@ export const SIGNATURE_COMBOS: ComboDefinition[] = [
     isKoFinisher: true,
   },
   {
+    id: 'kidney-chin-ko',
+    name: 'Kidney-Chin KO',
+    callout: 'KIDNEY-CHIN K.O.!!',
+    sequence: ['BL', 'BR', 'HR', 'STAR'],
+    multiplier: 2.65,
+    bonusStars: 0,
+    stunExtendSec: 0,
+    accentColor: '#DC2626',
+    difficulty: 'Master',
+    isKoFinisher: true,
+  },
+  {
     id: 'meteor-upper',
     name: 'Meteor Upper KO',
     callout: 'LIGHTS OUT!!',
@@ -122,6 +134,28 @@ export const SIGNATURE_COMBOS: ComboDefinition[] = [
     difficulty: 'Master',
   },
   {
+    id: 'dempsey-roll',
+    name: 'Dempsey Roll',
+    callout: 'DEMPSEY ROLL!!',
+    sequence: ['BL', 'BR', 'BL', 'BR'],
+    multiplier: 2.3,
+    bonusStars: 1,
+    stunExtendSec: 0.75,
+    accentColor: '#DC2626',
+    difficulty: 'Master',
+  },
+  {
+    id: 'soviet-pendulum',
+    name: 'Pendulum Blitz',
+    callout: 'PENDULUM!!',
+    sequence: ['HL', 'BR', 'HL', 'HR'],
+    multiplier: 2.2,
+    bonusStars: 1,
+    stunExtendSec: 0.65,
+    accentColor: '#38BDF8',
+    difficulty: 'Master',
+  },
+  {
     id: 'iron-tornado',
     name: 'Iron Tornado',
     callout: 'TORNADO!!',
@@ -141,6 +175,17 @@ export const SIGNATURE_COMBOS: ComboDefinition[] = [
     bonusStars: 0,
     stunExtendSec: 0.45,
     accentColor: '#F59E0B',
+    difficulty: 'Pro',
+  },
+  {
+    id: 'up-down-up',
+    name: 'Elevator',
+    callout: 'ELEVATOR!',
+    sequence: ['HL', 'BL', 'HR'],
+    multiplier: 1.85,
+    bonusStars: 0,
+    stunExtendSec: 0.5,
+    accentColor: '#38BDF8',
     difficulty: 'Pro',
   },
   {
@@ -205,6 +250,18 @@ export const SIGNATURE_COMBOS: ComboDefinition[] = [
  */
 export const SLIP_COMBOS: SlipComboDefinition[] = [
   {
+    id: 'dempsey-weave-ko',
+    name: 'Roll-and-Kill KO',
+    callout: 'WEAVE K.O.!!',
+    sequence: ['DUCK', 'BL', 'BR', 'STAR'],
+    multiplier: 2.7,
+    bonusStars: 0,
+    stunExtendSec: 0,
+    accentColor: '#DC2626',
+    difficulty: 'Master',
+    isKoFinisher: true,
+  },
+  {
     id: 'ghost-upper-ko',
     name: 'Ghost Upper KO',
     callout: 'GHOST K.O.!!',
@@ -229,6 +286,17 @@ export const SLIP_COMBOS: SlipComboDefinition[] = [
     isKoFinisher: true,
   },
   {
+    id: 'pull-cross-hook',
+    name: 'Pull-Cross-Hook',
+    callout: 'PULL COMBO!!',
+    sequence: ['SLIP_L', 'HR', 'BR'],
+    multiplier: 2.05,
+    bonusStars: 1,
+    stunExtendSec: 0.55,
+    accentColor: '#F59E0B',
+    difficulty: 'Pro',
+  },
+  {
     id: 'slip-l-king',
     name: 'Slip-Cross-Hook',
     callout: 'SLIP KING!!',
@@ -240,6 +308,17 @@ export const SLIP_COMBOS: SlipComboDefinition[] = [
     difficulty: 'Master',
   },
   {
+    id: 'slip-r-liver',
+    name: 'Slip-Liver Rip',
+    callout: 'LIVER RIP!!',
+    sequence: ['SLIP_R', 'BL', 'HR'],
+    multiplier: 2.0,
+    bonusStars: 1,
+    stunExtendSec: 0.55,
+    accentColor: '#DC2626',
+    difficulty: 'Pro',
+  },
+  {
     id: 'slip-r-counter',
     name: 'Slip-Jab-Cross',
     callout: 'CLEAN SLIP!',
@@ -247,6 +326,17 @@ export const SLIP_COMBOS: SlipComboDefinition[] = [
     multiplier: 1.95,
     bonusStars: 1,
     stunExtendSec: 0.55,
+    accentColor: '#38BDF8',
+    difficulty: 'Pro',
+  },
+  {
+    id: 'southpaw-flurry',
+    name: 'Check-Cross',
+    callout: 'CHECK-CROSS!',
+    sequence: ['SLIP_L', 'HL', 'HR'],
+    multiplier: 1.9,
+    bonusStars: 1,
+    stunExtendSec: 0.5,
     accentColor: '#38BDF8',
     difficulty: 'Pro',
   },
@@ -382,6 +472,54 @@ export function getNextComboHint(
         targetMult: best.targetMult,
       }
     : null;
+}
+
+export function getNextFlowHint(
+  flowHistory: FlowMove[],
+  punchHistory: PunchMove[],
+  hasStars: boolean,
+): {nextMove: PunchMove; targetName: string; targetMult: number} | null {
+  let best: {nextMove: PunchMove; targetName: string; targetMult: number; len: number} | null = null;
+
+  if (flowHistory.length > 0) {
+    for (const combo of SLIP_COMBOS) {
+      const seq = combo.sequence;
+      const maxPrefix = Math.min(flowHistory.length, seq.length - 1);
+      for (let p = maxPrefix; p >= 1; p--) {
+        const rawNext = seq[p];
+        if (rawNext === 'SLIP_L' || rawNext === 'SLIP_R' || rawNext === 'DUCK') continue;
+        if (rawNext === 'STAR' && !hasStars) continue;
+
+        let matches = true;
+        for (let i = 0; i < p; i++) {
+          if (flowHistory[flowHistory.length - p + i] !== seq[i]) {
+            matches = false;
+            break;
+          }
+        }
+        if (matches) {
+          if (!best || p > best.len || (p === best.len && combo.multiplier > best.targetMult)) {
+            best = {
+              nextMove: rawNext,
+              targetName: combo.name,
+              targetMult: combo.multiplier,
+              len: p,
+            };
+          }
+          break;
+        }
+      }
+    }
+  }
+
+  const strikeHint = getNextComboHint(punchHistory, hasStars);
+  if (!best) return strikeHint;
+  if (strikeHint && strikeHint.targetMult > best.targetMult + 0.15) return strikeHint;
+  return {
+    nextMove: best.nextMove,
+    targetName: best.targetName,
+    targetMult: best.targetMult,
+  };
 }
 
 export function formatComboSequence(sequence: FlowMove[]): string {
