@@ -234,6 +234,7 @@ export function CircuitSelectScreen({
                   <p className="mt-2.5 border-t border-[#10131A]/12 pt-2.5 text-xs text-[#525866]">
                     Style:{' '}
                     <strong style={{color: fightStyle.accentColor}}>{fightStyle.label}</strong>
+                    {' · '}Tell: <strong className="text-[#10131A]">{fightStyle.tellLabel}</strong>
                     {' · '}Move: <strong className="text-[#10131A]">{fighter.signatureMove}</strong>
                   </p>
                   {rec?.bestKoMs != null && (
@@ -241,6 +242,34 @@ export function CircuitSelectScreen({
                       Best Win: <strong className="text-[#10131A]">{formatKoTime(rec.bestKoMs)}</strong>
                     </p>
                   )}
+                  {(() => {
+                    const scout = progress.scoutNotes?.[fighter.id];
+                    const hasIntel =
+                      scout &&
+                      (scout.observedMoves.length > 0 ||
+                        scout.playerNote.trim().length > 0 ||
+                        scout.tacticalTags.length > 0);
+                    if (!hasIntel) return null;
+                    return (
+                      <p className="mt-1.5 border-t border-[#10131A]/10 pt-1.5 text-[11px] text-[#232836]">
+                        <span className="font-mono-num font-bold text-[#DC2626]">
+                          Tape {scout.observedMoves.length}/{fighter.patterns.length}
+                        </span>
+                        {scout.playerNote.trim() ? (
+                          <span className="text-[#525866]">
+                            {' · '}
+                            &ldquo;{scout.playerNote.trim().slice(0, 72)}
+                            {scout.playerNote.trim().length > 72 ? '…' : ''}&rdquo;
+                          </span>
+                        ) : scout.tacticalTags.length > 0 ? (
+                          <span className="text-[#525866]">
+                            {' · '}
+                            {scout.tacticalTags.slice(0, 2).join(' · ')}
+                          </span>
+                        ) : null}
+                      </p>
+                    );
+                  })()}
                 </div>
 
                 <button

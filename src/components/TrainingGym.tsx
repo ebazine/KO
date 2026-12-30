@@ -29,6 +29,7 @@ import {
   type SmearArc,
 } from '../game/renderer';
 import {getCircuitMeta} from '../game/roster';
+import {computeSkillEffects} from '../game/skills';
 import type {AttackKind, BoxerProfile, CombatAction, Opponent} from '../game/types';
 import {CoachCard} from './CoachCard';
 
@@ -182,6 +183,7 @@ export function TrainingGym({
   onStartJourney,
 }: TrainingGymProps) {
   const stageMeta = useMemo(() => getCircuitMeta('block'), []);
+  const skills = useMemo(() => computeSkillEffects(boxer.skills), [boxer.skills]);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const sizeRef = useRef({w: 500, h: 420});
@@ -372,7 +374,7 @@ export function TrainingGym({
         return;
       }
 
-      const cp = getChargeProfile(chargeRatio);
+      const cp = getChargeProfile(chargeRatio, skills.chargeTier2Threshold);
       // Punch action
       if (e.heroStamina < 0.8 && cp.tier === 0) {
         spawnCallout(e, 'BREATHE!', 0.5, 0.62, '#FFFFFF', '#DC2626', 0.9);
@@ -380,11 +382,15 @@ export function TrainingGym({
         setCoachMood('warn');
         return;
       }
-      e.heroStamina = Math.max(0, e.heroStamina - (1 + cp.launchStaminaExtra));
+      const isJabAction = action === 'PUNCH_HL';
+      e.heroStamina = Math.max(
+        0,
+        e.heroStamina - (1 + cp.launchStaminaExtra) * (isJabAction ? skills.jabStaminaMul : 1),
+      );
       e.heroActiveChargeRatio = cp.ratio;
       e.heroPose = action;
       e.heroPoseTimer = 0;
-      e.heroPoseDur = 0.22 * cp.punchDurMul;
+      e.heroPoseDur = (0.22 / (isJabAction ? skills.jabSpeedMul : 1)) * cp.punchDurMul;
       e.heroImpactApplied = false;
       if (cp.tier >= 1) soundEngine.heavyRelease(cp.ratio);
       else soundEngine.swoosh();
@@ -405,15 +411,26 @@ export function TrainingGym({
         e.zonesHit.add(action);
       }
     },
-    [boxer.auraColor, cancelCharge, spawnCallout],
+    [boxer.auraColor, cancelCharge, skills.chargeTier2Threshold, skills.jabSpeedMul, skills.jabStaminaMul, spawnCallout],
   );
 
-  const startPunchHold = useCallback((action: PunchAction) => {
-    const e = engineRef.current;
-    e.heroChargeAction = action;
-    e.heroChargeTime = 0;
-    e.heroChargeTierPlayed = 0;
-  }, []);
+  const startPunchHold = useCallback(
+    (action: PunchAction) => {
+      const e = engineRef.current;
+      if (e.heroChargeAction && e.heroChargeAction !== action) {
+        const prevAction = e.heroChargeAction;
+        const prevSpd =
+          skills.chargeSpeedMul * (prevAction === 'PUNCH_HR' ? skills.crossChargeSpeedMul : 1);
+        const prevRatio = computeChargeRatio(e.heroChargeTime, prevSpd);
+        cancelCharge(e);
+        dispatchAction(prevAction, prevRatio);
+      }
+      e.heroChargeAction = action;
+      e.heroChargeTime = 0;
+      e.heroChargeTierPlayed = 0;
+    },
+    [cancelCharge, dispatchAction, skills.chargeSpeedMul, skills.crossChargeSpeedMul],
+  );
 
   const releasePunchHold = useCallback(
     (action?: PunchAction) => {
@@ -421,11 +438,12 @@ export function TrainingGym({
       if (!e.heroChargeAction) return;
       if (action && e.heroChargeAction !== action) return;
       const fired = e.heroChargeAction;
-      const ratio = computeChargeRatio(e.heroChargeTime);
+      const spd = skills.chargeSpeedMul * (fired === 'PUNCH_HR' ? skills.crossChargeSpeedMul : 1);
+      const ratio = computeChargeRatio(e.heroChargeTime, spd);
       cancelCharge(e);
       dispatchAction(fired, ratio);
     },
-    [cancelCharge, dispatchAction],
+    [cancelCharge, dispatchAction, skills.chargeSpeedMul, skills.crossChargeSpeedMul],
   );
 
   useEffect(() => {
@@ -547,8 +565,14 @@ export function TrainingGym({
         }
         e.heroChargeTime += dt;
         if (e.heroChargeTime >= CHARGE_MIN_HOLD_SEC) {
-          e.heroStamina = Math.max(0, e.heroStamina - dt * CHARGE_STAMINA_DRAIN_PER_SEC);
-          const cRatio = computeChargeRatio(e.heroChargeTime);
+          e.heroStamina = Math.max(
+            0,
+            e.heroStamina - dt * CHARGE_STAMINA_DRAIN_PER_SEC * skills.chargeDrainMul,
+          );
+          const spd =
+            skills.chargeSpeedMul *
+            (e.heroChargeAction === 'PUNCH_HR' ? skills.crossChargeSpeedMul : 1);
+          const cRatio = computeChargeRatio(e.heroChargeTime, spd);
           if (cRatio >= 0.04 && e.heroChargeTierPlayed < 1) {
             e.heroChargeTierPlayed = 1;
             soundEngine.chargeTick(1);
@@ -559,7 +583,10 @@ export function TrainingGym({
             soundEngine.chargeTick(2);
             triggerHaptic([16, 18, 22]);
           }
-          if (e.heroStamina <= 0.15 || e.heroChargeTime >= CHARGE_OVERHOLD_MAX_SEC) {
+          if (
+            e.heroStamina <= 0.15 ||
+            e.heroChargeTime >= CHARGE_OVERHOLD_MAX_SEC + skills.chargeOverholdBonusSec
+          ) {
             const fired = e.heroChargeAction;
             cancelCharge(e);
             dispatchAction(fired, cRatio);
@@ -906,7 +933,7 @@ export function TrainingGym({
 
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [boxer, cancelCharge, dispatchAction, recordDrillProgress, reducedMotion, releasePunchHold, spawnBurst, spawnCallout, stageMeta, startPunchHold]);
+  }, [boxer, cancelCharge, dispatchAction, recordDrillProgress, reducedMotion, releasePunchHold, skills, spawnBurst, spawnCallout, stageMeta, startPunchHold]);
 
   const doneCount = TRAINING_DRILLS.filter((d) => completedDrills[d.id]).length;
   const activeDone = Boolean(completedDrills[activeDrill.id]);
@@ -1057,7 +1084,11 @@ export function TrainingGym({
             <button
               type="button"
               onPointerDown={(ev) => {
-                ev.currentTarget.setPointerCapture(ev.pointerId);
+                try {
+                  ev.currentTarget.setPointerCapture(ev.pointerId);
+                } catch {
+                  // Ignore browsers that reject synthetic pointer capture
+                }
                 dispatchAction('GUARD_START');
               }}
               onPointerUp={() => dispatchAction('GUARD_END')}
@@ -1090,7 +1121,11 @@ export function TrainingGym({
                   key={btn.action}
                   type="button"
                   onPointerDown={(ev) => {
-                    ev.currentTarget.setPointerCapture(ev.pointerId);
+                    try {
+                      ev.currentTarget.setPointerCapture(ev.pointerId);
+                    } catch {
+                      // Ignore browsers that reject synthetic pointer capture
+                    }
                     startPunchHold(btn.action);
                   }}
                   onPointerUp={() => releasePunchHold(btn.action)}

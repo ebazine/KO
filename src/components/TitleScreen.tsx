@@ -44,10 +44,15 @@ export function TitleScreen({
   const [bannerErrors, setBannerErrors] = useState<Record<string, boolean>>({});
   const defeatedCount = OPPONENTS.filter((o) => (progress.records[o.id]?.wins ?? 0) > 0).length;
   const levelInfo = computeLevelInfo(progress.totalXp ?? 0);
-  const unspentPoints = getUnspentAttributePoints(boxer.stats, progress, getOpponentIdsForStage);
+  const unspentPoints = getUnspentAttributePoints(
+    boxer.stats,
+    progress,
+    getOpponentIdsForStage,
+    boxer.skills,
+  );
   const worldChampWon = (progress.records['wld-dmitri-kuznetsov']?.wins ?? 0) > 0;
   const journeyTitle = getJourneyTitle(progress, getOpponentIdsForStage, worldChampWon);
-  const ovr = getOverallRating(boxer.stats);
+  const ovr = getOverallRating(boxer.stats, boxer.skills);
   const coachMsg = getHomeCoachLine(progress, unspentPoints, levelInfo.level, worldChampWon);
 
   return (
@@ -88,7 +93,7 @@ export function TitleScreen({
               </div>
               {unspentPoints > 0 && (
                 <p className="mt-2 text-xs font-bold text-[#DC2626]">
-                  {unspentPoints} attribute {unspentPoints === 1 ? 'point' : 'points'} ready to spend in Boxer Studio
+                  {unspentPoints} skill {unspentPoints === 1 ? 'point' : 'points'} ready for Boxing Techniques &amp; Attributes
                 </p>
               )}
             </div>

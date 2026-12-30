@@ -6,6 +6,7 @@ import {
   WINS_PER_STAGE_TO_UNLOCK,
   getUsedAttributePoints,
 } from './progression';
+import {DEFAULT_BOXER_SKILLS} from './skills';
 import type {
   AttackPattern,
   BossAccessory,
@@ -71,6 +72,7 @@ export const DEFAULT_BOXER: BoxerProfile = {
     guard: 5,
     reflex: 5,
   },
+  skills: {...DEFAULT_BOXER_SKILLS},
 };
 
 export const CIRCUITS: CircuitMeta[] = [
@@ -246,12 +248,12 @@ interface FighterSeed {
 function makePatterns(seed: FighterSeed): AttackPattern[] {
   const stageIdx = STAGE_ORDER.indexOf(seed.stage);
   const d = seed.difficulty;
-  const windup = Math.max(365, 780 - stageIdx * 42 - d * 36);
-  const strike = Math.max(130, 228 - stageIdx * 8 - d * 9);
-  const recovery = Math.max(355, 680 - stageIdx * 28 - d * 34);
-  const dmg = 12 + stageIdx * 2 + d * 3;
-  const feint = stageIdx === 0 && d <= 1 ? 0 : Math.min(0.36, stageIdx * 0.045 + (d - 1) * 0.04);
-  const glint = Math.min(0.7, 0.54 + stageIdx * 0.015 + d * 0.015);
+  const windup = Math.max(320, 740 - stageIdx * 42 - d * 36);
+  const strike = Math.max(118, 214 - stageIdx * 8 - d * 9);
+  const recovery = Math.max(315, 630 - stageIdx * 28 - d * 34);
+  const dmg = 13 + stageIdx * 2 + d * 3;
+  const feint = stageIdx === 0 && d <= 1 ? 0 : Math.min(0.42, stageIdx * 0.05 + (d - 1) * 0.045);
+  const glint = Math.min(0.72, 0.54 + stageIdx * 0.015 + d * 0.016);
   const first = seed.name.split(' ')[0];
 
   const list: AttackPattern[] = [

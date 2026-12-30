@@ -11,10 +11,15 @@ export type CircuitId = StageId;
 
 export type DifficultyTier = 'easy' | 'normal' | 'hard' | 'very-hard' | 'impossible';
 
+import type {EquippedGear, GearId} from './gear';
+import type {GuardStance, OpponentScoutEntry} from './scouting';
+import type {BoxerSkills} from './skills';
+
 export type ScreenId =
   | 'TITLE'
   | 'CIRCUITS'
   | 'TRAINING'
+  | 'SHOP'
   | 'STUDIO'
   | 'RECORDS'
   | 'INTRO'
@@ -51,6 +56,8 @@ export interface BoxerProfile {
   gloveColor: string;
   auraColor: string;
   stats: BoxerStats;
+  skills?: BoxerSkills;
+  equippedGear?: EquippedGear;
 }
 
 export type AttackKind =
@@ -167,11 +174,15 @@ export interface PlayerProgress {
   totalLosses: number;
   totalKnockdowns: number;
   totalXp: number;
+  cash?: number;
+  ownedGear?: GearId[];
+  equippedGear?: EquippedGear;
   muted: boolean;
   reducedMotion: boolean;
   difficultyTier: DifficultyTier;
   journeyCompleted?: boolean;
   trainingCompleted?: boolean;
+  scoutNotes?: Record<string, OpponentScoutEntry>;
 }
 
 export interface JudgeRoundCard {
@@ -189,9 +200,10 @@ export interface JudgeTotalCard {
 export interface FightResult {
   opponentId: string;
   victory: boolean;
-  method: 'ULTRA KO' | 'KO' | 'TKO' | 'DECISION' | 'DEFEAT';
+  method: 'ULTRA KO' | 'KO' | 'TKO' | 'DECISION' | 'DQ' | 'DEFEAT';
   elapsedMs: number;
   round: number;
+  maxRounds?: number;
   heroKnockdowns: number;
   bossKnockdowns: number;
   countersLanded: number;
@@ -202,6 +214,9 @@ export interface FightResult {
   isNewBest: boolean;
   score: number;
   xpGained?: number;
+  cashEarned?: number;
+  foulCount?: number;
+  heroPenaltyPts?: number;
   leveledUp?: boolean;
   newLevel?: number;
   pointsGained?: number;
@@ -241,7 +256,10 @@ export interface HudSnapshot {
   bossStateLabel: string;
   bossTellDir: 'left' | 'right' | 'duck' | 'star' | null;
   round: number;
+  maxRounds?: number;
+  roundDurationSec?: number;
   roundTimeLeft: number;
+  roundWinners?: ('hero' | 'boss' | 'even')[];
   paused: boolean;
   comboCount: number;
   comboMultiplier: number;
@@ -260,8 +278,27 @@ export interface HudSnapshot {
   finishHimActive?: boolean;
   groundPoundActive?: boolean;
   replayActive?: boolean;
-  heroChargeAction?: 'PUNCH_HL' | 'PUNCH_HR' | 'PUNCH_BL' | 'PUNCH_BR' | null;
+  heroChargeAction?: 'PUNCH_HL' | 'PUNCH_HR' | 'PUNCH_BL' | 'PUNCH_BR' | 'STAR_UPPER' | null;
   heroChargeRatio?: number;
+  heroFouls?: number;
+  bossGroinPain?: boolean;
+  refNotice?: string | null;
+  refSuspicion?: number;
   judgeHeroScore?: number;
   judgeBossScore?: number;
+  bossEnraged?: boolean;
+  bossInCombo?: boolean;
+  bossDirtyLowBlow?: boolean;
+  bossTellLabel?: string | null;
+  roundBreakActive?: boolean;
+  roundBreakTimeLeft?: number;
+  roundBreakDurationSec?: number;
+  cornerAdvice?: string | null;
+  lastRoundCard?: {round: number; hero: number; boss: number} | null;
+  ceremonyActive?: boolean;
+  ceremonyIsDecision?: boolean;
+  ceremonyTimeLeft?: number;
+  bossGuardStance?: GuardStance;
+  heroDrySlipStreak?: number;
+  scoutMovesCount?: number;
 }

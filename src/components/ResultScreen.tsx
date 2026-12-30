@@ -1,18 +1,24 @@
-import {ArrowRight, RotateCcw, Trophy} from 'lucide-react';
+import {ArrowRight, RotateCcw, ShoppingBag, Trophy} from 'lucide-react';
 import {getPostFightCoachDebrief} from '../game/coach';
+import {formatCash} from '../game/gear';
 import {getCircuitMeta, getNextOpponent} from '../game/roster';
 import {formatKoTime} from '../game/storage';
+import type {OpponentScoutEntry} from '../game/scouting';
 import type {BoxerProfile, FightResult, Opponent} from '../game/types';
 import {BossPortrait, HeroPreviewCanvas} from './BossPortrait';
 import {CoachCard} from './CoachCard';
+import {StrategyNotebookPanel} from './StrategyNotebookPanel';
 
 interface ResultScreenProps {
   boxer: BoxerProfile;
   opponent: Opponent;
   result: FightResult;
+  scoutEntry?: OpponentScoutEntry | null;
+  onSaveScoutEntry?: (next: OpponentScoutEntry) => void;
   onRematch: () => void;
   onNextOpponent: (next: Opponent) => void;
   onOpenStudio: () => void;
+  onOpenShop: () => void;
   onBackToCircuits: () => void;
 }
 
@@ -20,9 +26,12 @@ export function ResultScreen({
   boxer,
   opponent,
   result,
+  scoutEntry,
+  onSaveScoutEntry,
   onRematch,
   onNextOpponent,
   onOpenStudio,
+  onOpenShop,
   onBackToCircuits,
 }: ResultScreenProps) {
   const nextOpponent = result.victory ? getNextOpponent(opponent.id) : null;
@@ -57,9 +66,13 @@ export function ResultScreen({
                   ? 'UNDISPUTED CHAMPION!'
                   : result.method === 'ULTRA KO'
                     ? 'ULTRA K.O.!!'
-                    : result.victory
-                      ? 'VICTORY!'
-                      : 'DOWN FOR TEN'}
+                    : result.method === 'DQ'
+                      ? 'DISQUALIFIED!'
+                      : result.victory
+                        ? 'VICTORY!'
+                        : result.decisionType
+                          ? 'LOST BY DECISION'
+                          : 'DOWN FOR TEN'}
               </h1>
             </div>
             <div className="flex flex-col items-center justify-center border-2 border-[#F59E0B] bg-[#14171F] px-5 py-2">
@@ -71,12 +84,21 @@ export function ResultScreen({
           </div>
         </div>
 
-        {/* XP / Level Up / Stage Unlock Progression Banner */}
-        {(result.xpGained || result.leveledUp || unlockedStageMeta || result.journeyCompletedNow) && (
+        {/* XP / Cash Purse / Level Up / Stage Unlock Progression Banner */}
+        {(result.xpGained || result.cashEarned || result.leveledUp || unlockedStageMeta || result.journeyCompletedNow) && (
           <div className="flex flex-wrap items-center justify-between gap-3 border-b-2 border-[#10131A] bg-[#FEF3C7] px-6 py-3 text-xs font-bold text-[#10131A]">
             <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
               {result.xpGained != null && (
                 <span className="font-mono-num text-[#B45309]">+{result.xpGained} XP</span>
+              )}
+              {result.cashEarned != null && (
+                <span className="font-mono-num text-[#059669]">+{formatCash(result.cashEarned)} Purse</span>
+              )}
+              {(result.foulCount ?? 0) > 0 && (
+                <span className="font-mono-num text-[#DC2626]">
+                  Fouls: {result.foulCount}
+                  {(result.heroPenaltyPts ?? 0) > 0 ? ` (-${result.heroPenaltyPts} pt)` : ''}
+                </span>
               )}
               {result.leveledUp && (
                 <span className="text-[#DC2626]">
@@ -94,15 +116,25 @@ export function ResultScreen({
                 </span>
               )}
             </div>
-            {earnedPoints > 0 && (
+            <div className="flex items-center gap-2">
+              {earnedPoints > 0 && (
+                <button
+                  type="button"
+                  onClick={onOpenStudio}
+                  className="touch-btn border-2 border-[#10131A] bg-[#DC2626] px-3 py-1 text-xs font-bold text-white hover:bg-[#B91C1C]"
+                >
+                  Spend +{earnedPoints} Points
+                </button>
+              )}
               <button
                 type="button"
-                onClick={onOpenStudio}
-                className="touch-btn border-2 border-[#10131A] bg-[#DC2626] px-3 py-1 text-xs font-bold text-white hover:bg-[#B91C1C]"
+                onClick={onOpenShop}
+                className="touch-btn inline-flex items-center gap-1 border-2 border-[#10131A] bg-[#10131A] px-3 py-1 text-xs font-bold text-[#FDE047]"
               >
-                Spend +{earnedPoints} Points
+                <ShoppingBag className="h-3 w-3" aria-hidden="true" />
+                Gear Shop
               </button>
-            )}
+            </div>
           </div>
         )}
 
@@ -121,9 +153,11 @@ export function ResultScreen({
             <p className="text-sm text-[#525866]">
               {result.method === 'ULTRA KO'
                 ? `${boxer.name} obliterated ${opponent.name} (${opponent.country}) out of his boots with a Super Punch ULTRA K.O. in ${formatKoTime(result.elapsedMs)}!${result.isNewBest ? ' New personal best!' : ''}`
-                : result.victory
-                  ? `${boxer.name} defeated ${opponent.name} (${opponent.country}) in ${formatKoTime(result.elapsedMs)}.${result.isNewBest ? ' New personal best!' : ''}`
-                  : `${opponent.name} caught ${boxer.name} off guard. Train up your attributes, read the glint, and come back stronger.`}
+                : result.method === 'DQ'
+                  ? `The referee waved off the bout and DISQUALIFIED ${boxer.name} for repeated fouls against ${opponent.name}! Watch the illegal low blows or ditch hot contraband before the next bout.`
+                  : result.victory
+                    ? `${boxer.name} defeated ${opponent.name} (${opponent.country}) in ${formatKoTime(result.elapsedMs)}.${result.isNewBest ? ' New personal best!' : ''}`
+                    : `${opponent.name} caught ${boxer.name} off guard. Upgrade your gloves or ultralight kit in the Shop, train up your attributes, and come back stronger.`}
             </p>
 
             <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-5">
@@ -207,6 +241,18 @@ export function ResultScreen({
             label="Corner Debrief"
           />
         </div>
+
+        {onSaveScoutEntry && (
+          <div className="border-t-2 border-[#10131A] bg-[#F4F1EA] px-4 py-4 sm:px-6">
+            <StrategyNotebookPanel
+              opponent={opponent}
+              entry={scoutEntry}
+              onSave={onSaveScoutEntry}
+              variant="light"
+              compact
+            />
+          </div>
+        )}
 
         <div className="flex flex-wrap items-center justify-between gap-3 border-t-2 border-[#10131A] bg-[#F4F1EA] px-6 py-4">
           <div className="flex flex-wrap items-center gap-2.5">

@@ -7,12 +7,23 @@ import {useEffect, useState} from 'react';
 import {BoxerStudioScreen} from './components/BoxerStudioScreen';
 import {CircuitSelectScreen} from './components/CircuitSelectScreen';
 import {FightArena} from './components/FightArena';
+import {GearShopScreen} from './components/GearShopScreen';
 import {IntroSplash} from './components/IntroSplash';
 import {RecordsScreen} from './components/RecordsScreen';
 import {ResultScreen} from './components/ResultScreen';
 import {TitleScreen} from './components/TitleScreen';
 import {TrainingGym} from './components/TrainingGym';
 import {soundEngine} from './game/audio';
+import {
+  DEFAULT_EQUIPPED_GEAR,
+  DEFAULT_OWNED_GEAR,
+  MAX_ACTIVE_CHEATS,
+  STARTING_CASH,
+  formatCash,
+  type CheatId,
+  type EquippedGear,
+  type GearItem,
+} from './game/gear';
 import {preloadStageBackdrops} from './game/renderer';
 import {
   getUnspentAttributePoints,
@@ -32,6 +43,7 @@ import {
   saveBoxer,
   saveProgress,
 } from './game/storage';
+import type {OpponentScoutEntry} from './game/scouting';
 import type {
   BoxerProfile,
   DifficultyTier,
@@ -49,6 +61,7 @@ export default function App() {
   const [selectedStage, setSelectedStage] = useState<StageId>('block');
   const [activeOpponent, setActiveOpponent] = useState<Opponent>(() => OPPONENTS[0]);
   const [lastResult, setLastResult] = useState<FightResult | null>(null);
+  const [fightInstanceId, setFightInstanceId] = useState(1);
 
   useEffect(() => {
     preloadStageBackdrops();
@@ -58,7 +71,53 @@ export default function App() {
     soundEngine.setMuted(progress.muted);
   }, [progress.muted]);
 
-  const unspentPoints = getUnspentAttributePoints(boxer.stats, progress, getOpponentIdsForStage);
+  const unspentPoints = getUnspentAttributePoints(
+    boxer.stats,
+    progress,
+    getOpponentIdsForStage,
+    boxer.skills,
+  );
+  const currentCash = typeof progress.cash === 'number' ? progress.cash : STARTING_CASH;
+  const equippedGear: EquippedGear = progress.equippedGear ?? DEFAULT_EQUIPPED_GEAR;
+  const activeBoxer: BoxerProfile = {...boxer, equippedGear};
+
+  const applyGearSelection = (prevEq: EquippedGear, item: GearItem): EquippedGear => {
+    if (item.category === 'gloves') return {...prevEq, gloves: item.id};
+    if (item.category === 'apparel') return {...prevEq, apparel: item.id};
+    if (item.category === 'protection') return {...prevEq, protection: item.id};
+    const cid = item.id as CheatId;
+    if (prevEq.cheats.includes(cid)) {
+      return {...prevEq, cheats: prevEq.cheats.filter((c) => c !== cid)};
+    }
+    if (prevEq.cheats.length >= MAX_ACTIVE_CHEATS) return prevEq;
+    return {...prevEq, cheats: [...prevEq.cheats, cid]};
+  };
+
+  const handleBuyAndEquipGear = (item: GearItem) => {
+    setProgress((prev) => {
+      const cash = typeof prev.cash === 'number' ? prev.cash : STARTING_CASH;
+      const owned = prev.ownedGear ?? DEFAULT_OWNED_GEAR;
+      if (owned.includes(item.id) || cash < item.price) return prev;
+      const nextEq = applyGearSelection(prev.equippedGear ?? DEFAULT_EQUIPPED_GEAR, item);
+      const next: PlayerProgress = {
+        ...prev,
+        cash: cash - item.price,
+        ownedGear: [...owned, item.id],
+        equippedGear: nextEq,
+      };
+      saveProgress(next);
+      return next;
+    });
+  };
+
+  const handleToggleEquipGear = (item: GearItem) => {
+    setProgress((prev) => {
+      const nextEq = applyGearSelection(prev.equippedGear ?? DEFAULT_EQUIPPED_GEAR, item);
+      const next: PlayerProgress = {...prev, equippedGear: nextEq};
+      saveProgress(next);
+      return next;
+    });
+  };
 
   const handleSaveBoxer = (next: BoxerProfile) => {
     setBoxer(next);
@@ -90,6 +149,7 @@ export default function App() {
       ...result,
       isNewBest: outcome.isNewBest,
       xpGained: outcome.xpGained,
+      cashEarned: outcome.cashEarned,
       leveledUp: outcome.leveledUp,
       newLevel: outcome.newLevel,
       pointsGained: outcome.pointsGained,
@@ -123,6 +183,20 @@ export default function App() {
     });
   };
 
+  const handleSaveScoutEntry = (entry: OpponentScoutEntry) => {
+    setProgress((prev) => {
+      const next: PlayerProgress = {
+        ...prev,
+        scoutNotes: {
+          ...(prev.scoutNotes ?? {}),
+          [entry.opponentId]: entry,
+        },
+      };
+      saveProgress(next);
+      return next;
+    });
+  };
+
   const handleCompleteTraining = () => {
     setProgress((prev) => {
       if (prev.trainingCompleted) return prev;
@@ -130,6 +204,7 @@ export default function App() {
         ...prev,
         trainingCompleted: true,
         totalXp: (prev.totalXp ?? 0) + 120,
+        cash: (typeof prev.cash === 'number' ? prev.cash : STARTING_CASH) + 250,
       };
       saveProgress(next);
       return next;
@@ -144,8 +219,12 @@ export default function App() {
       totalLosses: 0,
       totalKnockdowns: 0,
       totalXp: 0,
+      cash: STARTING_CASH,
+      ownedGear: [...DEFAULT_OWNED_GEAR],
+      equippedGear: {...DEFAULT_EQUIPPED_GEAR, cheats: []},
       journeyCompleted: false,
       trainingCompleted: false,
+      scoutNotes: {},
     };
     setProgress(next);
     saveProgress(next);
@@ -157,11 +236,14 @@ export default function App() {
   if (screen === 'FIGHT') {
     return (
       <FightArena
-        boxer={boxer}
+        key={`${activeOpponent.id}-${fightInstanceId}`}
+        boxer={activeBoxer}
         opponent={activeOpponent}
         difficultyTier={progress.difficultyTier}
         muted={progress.muted}
         reducedMotion={progress.reducedMotion}
+        scoutEntry={progress.scoutNotes?.[activeOpponent.id] ?? null}
+        onSaveScoutEntry={handleSaveScoutEntry}
         onToggleMute={handleToggleMute}
         onExit={() => setScreen('CIRCUITS')}
         onFinish={handleFightFinish}
@@ -215,6 +297,15 @@ export default function App() {
             </button>
             <button
               type="button"
+              onClick={() => setScreen('SHOP')}
+              className={`whitespace-nowrap shrink-0 transition-colors hover:text-[#10131A] ${
+                screen === 'SHOP' ? 'text-[#10131A] underline decoration-[#DC2626] decoration-2 underline-offset-4' : ''
+              }`}
+            >
+              Shop ({formatCash(currentCash)})
+            </button>
+            <button
+              type="button"
               onClick={() => setScreen('STUDIO')}
               className={`whitespace-nowrap shrink-0 transition-colors hover:text-[#10131A] ${
                 screen === 'STUDIO' ? 'text-[#10131A] underline decoration-[#DC2626] decoration-2 underline-offset-4' : ''
@@ -245,13 +336,14 @@ export default function App() {
         {/* Compact Mobile Sub-nav */}
         <nav
           aria-label="Mobile navigation"
-          className="grid grid-cols-5 border-t border-[#10131A]/15 bg-white text-[11px] font-bold md:hidden"
+          className="grid grid-cols-6 border-t border-[#10131A]/15 bg-white text-[10px] font-bold md:hidden"
         >
           {(
             [
               ['TITLE', 'Home'],
               ['CIRCUITS', 'Journey'],
               ['TRAINING', 'Gym'],
+              ['SHOP', 'Shop'],
               ['STUDIO', unspentPoints > 0 ? `Stat+${unspentPoints}` : 'Studio'],
               ['RECORDS', 'Stats'],
             ] as [ScreenId, string][]
@@ -288,7 +380,7 @@ export default function App() {
 
         {screen === 'TRAINING' && (
           <TrainingGym
-            boxer={boxer}
+            boxer={activeBoxer}
             alreadyCompleted={Boolean(progress.trainingCompleted)}
             muted={progress.muted}
             reducedMotion={progress.reducedMotion}
@@ -296,6 +388,16 @@ export default function App() {
             onCompleteTraining={handleCompleteTraining}
             onExit={() => setScreen('TITLE')}
             onStartJourney={() => setScreen('CIRCUITS')}
+          />
+        )}
+
+        {screen === 'SHOP' && (
+          <GearShopScreen
+            boxer={activeBoxer}
+            progress={progress}
+            onBuyAndEquip={handleBuyAndEquipGear}
+            onToggleEquip={handleToggleEquipGear}
+            onEnterRing={handleQuickFight}
           />
         )}
 
@@ -312,7 +414,7 @@ export default function App() {
 
         {screen === 'STUDIO' && (
           <BoxerStudioScreen
-            boxer={boxer}
+            boxer={activeBoxer}
             progress={progress}
             onSave={handleSaveBoxer}
             onEnterRing={(next) => {
@@ -333,23 +435,34 @@ export default function App() {
 
         {screen === 'INTRO' && (
           <IntroSplash
-            boxer={boxer}
+            boxer={activeBoxer}
             opponent={activeOpponent}
             difficultyTier={progress.difficultyTier}
+            scoutEntry={progress.scoutNotes?.[activeOpponent.id] ?? null}
+            onSaveScoutEntry={handleSaveScoutEntry}
             onChangeDifficulty={handleChangeDifficulty}
-            onStartFight={() => setScreen('FIGHT')}
+            onStartFight={() => {
+              setFightInstanceId((n) => n + 1);
+              setScreen('FIGHT');
+            }}
             onBack={() => setScreen('CIRCUITS')}
           />
         )}
 
         {screen === 'RESULT' && lastResult && (
           <ResultScreen
-            boxer={boxer}
+            boxer={activeBoxer}
             opponent={getOpponentById(lastResult.opponentId)}
             result={lastResult}
-            onRematch={() => setScreen('FIGHT')}
+            scoutEntry={progress.scoutNotes?.[lastResult.opponentId] ?? null}
+            onSaveScoutEntry={handleSaveScoutEntry}
+            onRematch={() => {
+              setFightInstanceId((n) => n + 1);
+              setScreen('FIGHT');
+            }}
             onNextOpponent={handleChallengeOpponent}
             onOpenStudio={() => setScreen('STUDIO')}
+            onOpenShop={() => setScreen('SHOP')}
             onBackToCircuits={() => setScreen('CIRCUITS')}
           />
         )}

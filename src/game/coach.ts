@@ -67,17 +67,23 @@ export function getPreFightCoachBrief(
         : 'Trust your reflexes—wait for the yellow glint, slip clean, and steal the round.';
 
   const styleAdvice: Record<FightStyleProfile['id'], string> = {
-    brawler: `Watch ${opponent.name}’s wide bombs—work his ribs to drain his gas tank!`,
-    counter_boxer: `${opponent.name} slips spam! Alternate Head and Body strikes to catch him guessing.`,
-    pressure_swarmer: `Don’t freeze in guard—slip sideways and pop check hooks against his rush.`,
-    turtle_tank: `${opponent.name} hides behind a tight shell. Mix zones or save a Star Uppercut to crack it.`,
-    showboat_trickster: `Ignore his fake twitches! Hold your dodge until the real flash gleams.`,
-    sniper: `Respect his one-shot timing. Slip clean and you’ll earn a massive counter window.`,
+    brawler: `Watch ${opponent.name}’s heavy 2-hit bombs—work his ribs to drain his gas tank!`,
+    counter_boxer: `${opponent.name} slips spam and snaps back fast! Alternate Head and Body strikes.`,
+    pressure_swarmer: `Don’t freeze in guard—${opponent.name} chains 3-punch flurries! Slip sideways to counter.`,
+    turtle_tank: `${opponent.name} locks down his shell tight. Mix zones or hold a blow to CRUSH it.`,
+    showboat_trickster: `Ignore ${opponent.name}’s fake twitches! Hold your dodge until the real tell pops.`,
+    sniper: `Respect ${opponent.name}’s lethal timing. Slip clean and you’ll earn a huge counter window.`,
+    peek_a_boo: `${opponent.name} weaves low and explodes up with tight hooks! Wait for the deep head dip.`,
+    southpaw_slick: `${opponent.name} boxes from an inverted southpaw rhythm—don’t lean blindly the same side!`,
+    dirty_spoiler: `Watch below the belt! ${opponent.name} throws sneaky low blows—a Metal Cup turns it right back on him.`,
+    body_snatcher: `${opponent.name} hunts your ribs to gas you out! Keep your stamina up and roll under hooks.`,
+    outboxer_jabber: `${opponent.name} racks up fast double-jabs and slips clean—corner him with charged power!`,
+    berserker_rush: `Careful below 45% HP! ${opponent.name} flips into RAGE MODE with faster flurries!`,
   };
 
   return {
     mood: 'tactic',
-    text: `${styleAdvice[style.id]} ${highStat}`,
+    text: `${styleAdvice[style.id]} Tell: ${style.tellLabel} — ${style.tellCue}. ${highStat}`,
   };
 }
 
@@ -88,6 +94,10 @@ export interface LiveCoachContext {
   heroStars: number;
   bossHpPct: number;
   bossFatigued?: boolean;
+  bossEnraged?: boolean;
+  bossInCombo?: boolean;
+  bossDirtyLowBlow?: boolean;
+  bossTellLabel?: string | null;
   bossStateLabel: string;
   bossKnockdowns: number;
   comboCount: number;
@@ -100,6 +110,7 @@ export interface LiveCoachContext {
   groundPoundActive?: boolean;
   replayActive?: boolean;
   knockdownTarget: 'hero' | 'boss' | null;
+  heroDrySlipStreak?: number;
 }
 
 export function getLiveFightCoachTip(ctx: LiveCoachContext): CoachMessage {
@@ -139,6 +150,12 @@ export function getLiveFightCoachTip(ctx: LiveCoachContext): CoachMessage {
   if (ctx.comboCount >= 4) {
     return {mood: 'hype', text: `${ctx.comboCount} straight! Rip body hooks to drain his gas tank!`};
   }
+  if (ctx.bossStateLabel === 'LOW BLOW!') {
+    return {
+      mood: 'hype',
+      text: 'BOTH HANDS ARE DOWN!! Unload on his wide-open FACE right now—just watch the Ref!',
+    };
+  }
   if (ctx.bossStateLabel === 'STUNNED') {
     return {
       mood: 'hype',
@@ -151,20 +168,55 @@ export function getLiveFightCoachTip(ctx: LiveCoachContext): CoachMessage {
   if (ctx.bossStateLabel === 'FEINT') {
     return {mood: 'tactic', text: 'Hold! That’s a feint—wait for the flash.'};
   }
-  if (ctx.bossStateLabel === 'INCOMING') {
-    return {mood: 'warn', text: 'Incoming! Slip sideways or roll under!'};
+  if (ctx.bossDirtyLowBlow && (ctx.bossStateLabel === 'DIRTY!' || ctx.bossStateLabel === 'INCOMING')) {
+    return {mood: 'warn', text: 'SNEAKY LOW BLOW INCOMING! Slip sideways right now!'};
+  }
+  if (ctx.bossInCombo && (ctx.bossStateLabel === 'COMBO!' || ctx.bossStateLabel === 'INCOMING')) {
+    return {mood: 'warn', text: 'Watch out — he’s chaining a follow-up! Keep dodging!'};
+  }
+  if (ctx.bossStateLabel === 'INCOMING' || ctx.bossStateLabel === 'COMBO!') {
+    return {
+      mood: 'warn',
+      text: ctx.bossTellLabel
+        ? `Incoming (${ctx.bossTellLabel})! Slip sideways or roll under!`
+        : 'Incoming! Slip sideways or roll under!',
+    };
+  }
+  if (ctx.bossEnraged && ctx.bossHpPct < 46) {
+    return {
+      mood: 'warn',
+      text: 'He’s ENRAGED and throwing faster flurries—slip clean or drop a Star Uppercut!',
+    };
   }
   if (ctx.heroStars >= 2) {
     return {mood: 'hype', text: 'Stars loaded! Drop him to 1–3 HP, then unleash Star Uppercut for an ULTRA K.O.!'};
   }
-  if (ctx.bossStateLabel === 'GUARD H') {
-    return {mood: 'tactic', text: 'High guard locked—rip Body Hooks or HOLD a punch to CRUSH his guard!'};
+  if ((ctx.heroDrySlipStreak ?? 0) >= 2) {
+    return {
+      mood: 'warn',
+      text: 'Stop panic-slipping! Wait for his real tell or he’ll trap you with a feint!',
+    };
   }
-  if (ctx.bossStateLabel === 'GUARD L') {
-    return {mood: 'tactic', text: 'Guard is low—snap upstairs or HOLD a blow for a Guard Crush!'};
+  if (ctx.bossStateLabel === 'TIGHT SHELL' || ctx.bossStateLabel === 'SHELL!') {
+    return {
+      mood: 'tactic',
+      text: 'Full tight shell! Taps bounce off—HOLD a punch to CRUSH it, or bait his swing and counter!',
+    };
+  }
+  if (ctx.bossStateLabel === 'HIGH GUARD' || ctx.bossStateLabel === 'GUARD H') {
+    return {
+      mood: 'tactic',
+      text: 'Gloves are glued HIGH—dig Body Hooks to his open ribs, then snap upstairs!',
+    };
+  }
+  if (ctx.bossStateLabel === 'LOW GUARD' || ctx.bossStateLabel === 'GUARD L') {
+    return {
+      mood: 'tactic',
+      text: 'Elbows tucked LOW—his chin is open! Snap crisp Jabs & Crosses upstairs!',
+    };
   }
   if (ctx.heroStaminaPct < 35) {
-    return {mood: 'warn', text: 'Low stamina! Watch out for body shots and slip clean!'};
+    return {mood: 'warn', text: 'Low stamina! Reset your footing—don’t mash punches or dry slips!'};
   }
   if (ctx.bossKnockdowns >= 2) {
     return {mood: 'hype', text: 'One more knockdown ends it by TKO!'};
@@ -181,6 +233,54 @@ export function getLiveFightCoachTip(ctx: LiveCoachContext): CoachMessage {
   return {mood: 'encourage', text: 'Slip swings, rip body hooks to drain stamina, and breathe!'};
 }
 
+export interface CornerBreakContext {
+  completedRound: number;
+  nextRound: number;
+  maxRounds: number;
+  cardHero: number;
+  cardBoss: number;
+  totalHero: number;
+  totalBoss: number;
+  heroHpPct: number;
+  bossHpPct: number;
+  heroFouls: number;
+  bossFatigued: boolean;
+  bossEnraged: boolean;
+  opponentName: string;
+  style: FightStyleProfile;
+}
+
+export function getCornerBreakAdvice(ctx: CornerBreakContext): string {
+  const firstName = ctx.opponentName.split(' ')[0];
+  const isFinalRound = ctx.nextRound >= ctx.maxRounds;
+
+  if (ctx.heroFouls >= 2) {
+    return `Keep it clean, kid! One more foul and the Ref throws you out by DQ! Sip up, box smart, and aim above the belt!`;
+  }
+  if (isFinalRound && ctx.totalHero < ctx.totalBoss) {
+    return `FINAL ROUND! You're behind ${ctx.totalHero}–${ctx.totalBoss} on the cards—sip fast and go hunting for the K.O.!`;
+  }
+  if (isFinalRound && ctx.totalHero > ctx.totalBoss) {
+    return `FINAL ROUND! You lead ${ctx.totalHero}–${ctx.totalBoss}! Stay sharp, slip ${firstName}'s ${ctx.style.tellLabel.toLowerCase()}, and bring this home!`;
+  }
+  if (ctx.bossEnraged) {
+    return `${firstName} just hit RAGE MODE—faster hands, heavier bombs! Wait for his ${ctx.style.tellLabel.toLowerCase()} and counter clean!`;
+  }
+  if (ctx.bossFatigued) {
+    return `Drink up! ${firstName} is completely gassed from your body shots. Step in early next round and close the show!`;
+  }
+  if (ctx.cardHero > ctx.cardBoss) {
+    return `Beautiful round (${ctx.cardHero}–${ctx.cardBoss})! Stay loose, keep mixing head & body, and watch his ${ctx.style.tellLabel.toLowerCase()}.`;
+  }
+  if (ctx.cardHero < ctx.cardBoss) {
+    return `We dropped that round (${ctx.cardHero}–${ctx.cardBoss}). Catch your breath—wait for the ${ctx.style.tellLabel.toLowerCase()}, slip clean, and steal R${ctx.nextRound}!`;
+  }
+  if (ctx.heroHpPct < 45) {
+    return `Even round—get that water in you! Keep your guard tight in R${ctx.nextRound} and rip ${firstName}'s ribs to slow him down.`;
+  }
+  return `Dead even (${ctx.cardHero}–${ctx.cardBoss})! ${firstName} fights ${ctx.style.shortTag}—read his ${ctx.style.tellLabel.toLowerCase()} and unleash charged hooks!`;
+}
+
 export function getPostFightCoachDebrief(
   result: FightResult,
   opponent: Opponent,
@@ -191,16 +291,22 @@ export function getPostFightCoachDebrief(
       text: 'I knew you had it in you from day one in that basement gym. Congratulations, Undisputed World Champion!',
     };
   }
+  if (result.method === 'DQ') {
+    return {
+      mood: 'warn',
+      text: `Whoa, kid—the Ref had no choice! Three fouls and you’re tossed out by DQ. Keep it clean, or lighten up on the shady gear next bout!`,
+    };
+  }
   if (!result.victory) {
     if (result.countersLanded < 3) {
       return {
         mood: 'encourage',
-        text: `Tough break against ${opponent.name}. Next time, don’t rush—let him swing, slip clean, and make him pay with counters.`,
+        text: `Tough break against ${opponent.name}. Spend your purse at the Shop for better gloves or ultralight gear, let him swing, and counter!`,
       };
     }
     return {
       mood: 'encourage',
-      text: `You fought hard, kid! Spend any new attribute points on Chin or Guard, tighten your timing, and we take the rematch.`,
+      text: `You fought hard, kid! Spend any new attribute points on Chin or Guard, check out the Shop, and we take the rematch.`,
     };
   }
   if (result.method === 'ULTRA KO') {

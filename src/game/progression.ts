@@ -1,4 +1,9 @@
 import {getDifficultyConfig} from './difficulty';
+import {
+  getTotalSkillRanks,
+  getUsedTechniquePoints,
+  type BoxerSkills,
+} from './skills';
 import type {BoxerStats, DifficultyTier, FightResult, PlayerProgress, StageId} from './types';
 
 export const STAGE_ORDER: StageId[] = [
@@ -109,28 +114,39 @@ export function getTotalAttributePool(
   );
 }
 
-export function getUsedAttributePoints(stats: BoxerStats): number {
-  return (
+export function getUsedAttributePoints(
+  stats: BoxerStats,
+  skills?: Partial<BoxerSkills> | null,
+): number {
+  const statPts =
     Math.max(0, stats.power - BASE_STAT_VALUE) +
     Math.max(0, stats.speed - BASE_STAT_VALUE) +
     Math.max(0, stats.stamina - BASE_STAT_VALUE) +
     Math.max(0, stats.chin - BASE_STAT_VALUE) +
     Math.max(0, stats.guard - BASE_STAT_VALUE) +
-    Math.max(0, stats.reflex - BASE_STAT_VALUE)
-  );
+    Math.max(0, stats.reflex - BASE_STAT_VALUE);
+  return statPts + getUsedTechniquePoints(skills);
 }
 
 export function getUnspentAttributePoints(
   stats: BoxerStats,
   progress: PlayerProgress,
   getIdsForStage: (stage: StageId) => string[],
+  skills?: Partial<BoxerSkills> | null,
 ): number {
-  return Math.max(0, getTotalAttributePool(progress, getIdsForStage) - getUsedAttributePoints(stats));
+  return Math.max(
+    0,
+    getTotalAttributePool(progress, getIdsForStage) - getUsedAttributePoints(stats, skills),
+  );
 }
 
-export function getOverallRating(stats: BoxerStats): number {
+export function getOverallRating(
+  stats: BoxerStats,
+  skills?: Partial<BoxerSkills> | null,
+): number {
   const total = stats.power + stats.speed + stats.stamina + stats.chin + stats.guard + stats.reflex;
-  return Math.round(total / 6 * 10);
+  const techBonus = Math.round(getTotalSkillRanks(skills) * 1.4);
+  return Math.round((total / 6) * 10) + techBonus;
 }
 
 const STAGE_BASE_XP: Record<StageId, number> = {
@@ -173,6 +189,43 @@ export function calculateFightXp(
   const skillBonus = result.countersLanded * 5 + result.combosCompleted * 12;
   const firstBonus = isFirstWin ? 1.45 : 1;
   return Math.round((base + koBonus + gradeBonus + skillBonus) * diff.scoreMul * firstBonus);
+}
+
+const STAGE_BASE_PURSE: Record<StageId, number> = {
+  block: 190,
+  subsector: 280,
+  district: 420,
+  state: 620,
+  country: 880,
+  regional: 1240,
+  world: 1850,
+};
+
+export function calculateFightPurse(
+  stageId: StageId,
+  difficultyTier: DifficultyTier,
+  result: FightResult,
+  isFirstWin: boolean,
+): number {
+  const diff = getDifficultyConfig(difficultyTier);
+  if (result.method === 'DQ') {
+    // Commission fines you on disqualification! Only tiny show purse.
+    return 40;
+  }
+  if (!result.victory) {
+    const showFee = Math.round((STAGE_BASE_PURSE[stageId] ?? 190) * 0.28 + result.bossKnockdowns * 35);
+    return Math.max(60, showFee);
+  }
+  const base = STAGE_BASE_PURSE[stageId] ?? 190;
+  const koBonus =
+    result.method === 'ULTRA KO'
+      ? 240
+      : result.method === 'KO' || result.method === 'TKO'
+        ? 110
+        : 45;
+  const gradeBonus = result.grade === 'S' ? 130 : result.grade === 'A' ? 80 : result.grade === 'B' ? 40 : 15;
+  const firstBonus = isFirstWin ? 1.35 : 1;
+  return Math.round((base + koBonus + gradeBonus) * diff.scoreMul * firstBonus);
 }
 
 export function getJourneyTitle(

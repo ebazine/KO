@@ -1,6 +1,7 @@
 import type {CombatAction} from './types';
 
 export type PunchAction = 'PUNCH_HL' | 'PUNCH_HR' | 'PUNCH_BL' | 'PUNCH_BR';
+export type ChargeableAction = PunchAction | 'STAR_UPPER';
 
 /** Minimum hold time (sec) before a punch transitions from instant Quick Snap into Charged Power Blow. */
 export const CHARGE_MIN_HOLD_SEC = 0.13;
@@ -41,16 +42,21 @@ export function isPunchAction(action: CombatAction): action is PunchAction {
   );
 }
 
+export function isChargeableAction(action: CombatAction): action is ChargeableAction {
+  return isPunchAction(action) || action === 'STAR_UPPER';
+}
+
 /** Converts raw hold duration (sec) into normalized charge ratio (0 for quick tap, 0.01..1 for charged). */
-export function computeChargeRatio(holdSec: number): number {
+export function computeChargeRatio(holdSec: number, speedMul = 1): number {
   if (holdSec < CHARGE_MIN_HOLD_SEC) return 0;
-  const span = Math.max(0.05, CHARGE_FULL_SEC - CHARGE_MIN_HOLD_SEC);
+  const span = Math.max(0.05, (CHARGE_FULL_SEC - CHARGE_MIN_HOLD_SEC) / Math.max(0.5, speedMul));
   return Math.max(0.01, Math.min(1, (holdSec - CHARGE_MIN_HOLD_SEC) / span));
 }
 
 /** Maps normalized charge ratio (0..1) into combat power, stamina cost, and guard-break properties. */
-export function getChargeProfile(rawRatio: number): ChargeProfile {
+export function getChargeProfile(rawRatio: number, maxThreshold = 0.92): ChargeProfile {
   const ratio = Math.max(0, Math.min(1, rawRatio));
+  const tier2Cut = maxThreshold < 0.9 ? 0.58 : CHARGE_TIER2_THRESHOLD;
   if (ratio <= 0.01) {
     return {
       tier: 0,
@@ -67,7 +73,7 @@ export function getChargeProfile(rawRatio: number): ChargeProfile {
       accentColor: '#F59E0B',
     };
   }
-  if (ratio < CHARGE_TIER2_THRESHOLD) {
+  if (ratio < tier2Cut) {
     return {
       tier: 1,
       ratio,
@@ -83,7 +89,7 @@ export function getChargeProfile(rawRatio: number): ChargeProfile {
       accentColor: '#F59E0B',
     };
   }
-  const over = (ratio - CHARGE_TIER2_THRESHOLD) / (1 - CHARGE_TIER2_THRESHOLD);
+  const over = (ratio - tier2Cut) / Math.max(0.05, 1 - tier2Cut);
   return {
     tier: 2,
     ratio,
@@ -95,8 +101,8 @@ export function getChargeProfile(rawRatio: number): ChargeProfile {
     hitStopBonus: 0.068,
     shakeBonus: 13,
     punchDurMul: 1.16,
-    callout: ratio >= 0.92 ? 'MAX HAYMAKER!!' : 'HEAVY CRUSH!',
-    accentColor: ratio >= 0.92 ? '#EF4444' : '#FDE047',
+    callout: ratio >= maxThreshold ? 'MAX HAYMAKER!!' : 'HEAVY CRUSH!',
+    accentColor: ratio >= maxThreshold ? '#EF4444' : '#FDE047',
   };
 }
 
@@ -242,7 +248,7 @@ export const CONTROL_GUIDE_GROUPS: ControlBindingGroup[] = [
       {action: 'Guard (Hold) / Parry (Tap Late)', keys: 'W or Shift'},
       {action: 'Head Strikes (Tap = Fast · Hold = Charge)', keys: 'U (Left) · I (Right)'},
       {action: 'Body Hooks (Tap = Fast · Hold = Charge)', keys: 'J (Left) · K (Right)'},
-      {action: 'Star Uppercut / Ultra K.O. (1–3 HP)', keys: 'Space or O'},
+      {action: 'Star Uppercut (Hold = Charge) / Ultra K.O.', keys: 'Space or O'},
     ],
   },
   {
@@ -257,6 +263,7 @@ export const CONTROL_GUIDE_GROUPS: ControlBindingGroup[] = [
     title: 'Touch & Gamepad (Plug & Play)',
     items: [
       {action: 'Hold-to-Charge Blow', keys: 'Hold Punch Button or Ring Quadrant'},
+      {action: 'Illegal Low Blow (Groin Shot)', keys: 'Duck (S/↓) + Body Punch (J/K or Z/X)'},
       {action: 'Cancel Charge Into Defense', keys: 'Swipe or Press Slip / Duck / Guard'},
       {action: 'Controller (Xbox / PlayStation)', keys: 'Stick/D-Pad · X/Y Head · A/B Body · LB Guard · RB Star'},
     ],
