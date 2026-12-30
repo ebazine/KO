@@ -943,13 +943,13 @@ export function TrainingGym({
   return (
     <div className="mx-auto flex w-full max-w-6xl min-w-0 flex-col gap-4 px-3 pb-10 pt-4 sm:px-6">
       {/* Header */}
-      <div className="flex flex-wrap items-end justify-between gap-3 border-b-2 border-[#10131A] pb-3">
+      <div className="flex flex-wrap items-end justify-between gap-3 border-b border-line pb-3">
         <div>
-          <h1 className="font-display text-4xl font-black tracking-tight text-[#10131A] sm:text-5xl">
-            Training Gym
+          <h1 className="print-red text-6xl font-black leading-[0.86]">
+            THE GYM
           </h1>
-          <p className="mt-0.5 text-xs font-medium text-[#525866]">
-            {doneCount}/{TRAINING_DRILLS.length} drills completed · Learn every offensive, defensive, and combo mechanic safely.
+          <p className="mt-2 text-sm text-mist">
+            {doneCount} of {TRAINING_DRILLS.length} drills done. Nobody hits hard in here.
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -957,14 +957,14 @@ export function TrainingGym({
             type="button"
             onClick={onToggleMute}
             aria-label={muted ? 'Unmute audio' : 'Mute audio'}
-            className="touch-btn flex h-10 w-10 items-center justify-center border-2 border-[#10131A] bg-white text-[#10131A]"
+            className="touch-btn flex h-10 w-10 items-center justify-center border border-line bg-panel text-cream rounded-lg"
           >
             {muted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
           </button>
           <button
             type="button"
             onClick={onExit}
-            className="touch-btn inline-flex min-h-[40px] items-center gap-1.5 border-2 border-[#10131A] bg-white px-3.5 text-xs font-bold text-[#10131A] hover:bg-[#E7E2D7]"
+            className="touch-btn inline-flex min-h-[40px] items-center gap-1.5 border border-line bg-panel px-3.5 text-xs font-bold text-cream hover:bg-panel3 rounded-lg"
           >
             <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
             Back
@@ -982,12 +982,12 @@ export function TrainingGym({
               key={drill.id}
               type="button"
               onClick={() => selectDrill(idx)}
-              className={`touch-btn flex min-h-[40px] shrink-0 items-center gap-1.5 whitespace-nowrap border-2 border-[#10131A] px-3 text-xs font-bold transition-colors ${
+              className={`touch-btn flex min-h-[40px] shrink-0 items-center gap-1.5 whitespace-nowrap border border-line px-3 text-xs font-bold transition-colors rounded-lg ${
                 isCurrent
-                  ? 'bg-[#10131A] text-white'
+                  ? 'bg-cream text-ink'
                   : isDone
                     ? 'bg-[#DCFCE7] text-[#166534]'
-                    : 'bg-white text-[#10131A] hover:bg-[#F4F1EA]'
+                    : 'bg-panel text-cream hover:bg-panel3'
               }`}
             >
               <span className="font-mono-num">{drill.number}.</span>
@@ -1000,7 +1000,7 @@ export function TrainingGym({
 
       {/* Graduation Banner */}
       {showGraduation && (
-        <div className="flex flex-wrap items-center justify-between gap-3 border-2 border-[#10131A] bg-[#F59E0B] px-5 py-3 text-[#10131A] manga-shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-3 border border-line bg-brass px-5 py-3 text-ink manga-shadow-sm rounded-lg">
           <div className="flex items-center gap-2.5 text-sm font-bold">
             <Trophy className="h-5 w-5" aria-hidden="true" />
             <span>
@@ -1010,7 +1010,7 @@ export function TrainingGym({
           <button
             type="button"
             onClick={onStartJourney}
-            className="touch-btn inline-flex min-h-[38px] items-center gap-1.5 border-2 border-[#10131A] bg-[#10131A] px-4 text-xs font-bold text-white"
+            className="touch-btn inline-flex min-h-[38px] items-center gap-1.5 border border-line bg-[#0C1226] px-4 text-xs font-bold text-white rounded-lg"
           >
             Start Journey
             <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
@@ -1027,12 +1027,12 @@ export function TrainingGym({
 
       {/* Live Sparring Canvas + Side Info */}
       <div className="grid gap-4 lg:grid-cols-12">
-        <div className="flex flex-col overflow-hidden border-2 border-[#10131A] bg-[#10131A] manga-shadow lg:col-span-8">
+        <div className="flex flex-col overflow-hidden border border-line bg-[#0C1226] manga-shadow lg:col-span-8 rounded-lg">
           {/* Compact Sparring Bar */}
           <div className="flex items-center justify-between gap-3 border-b border-white/15 bg-[#0C0E14] px-3 py-2 text-xs text-white">
             <div className="flex items-center gap-2 min-w-0 flex-1">
               <span className="font-bold text-[#38BDF8]">STA</span>
-              <div className="h-2 max-w-[140px] flex-1 overflow-hidden border border-white/25 bg-[#1A202C]">
+              <div className="h-2 max-w-[140px] flex-1 overflow-hidden border border-white/25 bg-[#1A202C] rounded-lg">
                 <div className="h-full bg-[#38BDF8] transition-all duration-100" style={{width: `${staPct}%`}} />
               </div>
               <span className="font-mono-num text-[11px] text-white/80">
@@ -1041,13 +1041,13 @@ export function TrainingGym({
             </div>
             <div className="flex items-center gap-3 shrink-0">
               {hudCombo >= 2 && (
-                <span className="font-mono-num font-bold text-[#F59E0B]">{hudCombo} HIT</span>
+                <span className="font-mono-num font-bold text-brass">{hudCombo} HIT</span>
               )}
-              <span className="flex items-center gap-0.5 text-[#F59E0B]">
+              <span className="flex items-center gap-0.5 text-brass">
                 {[0, 1, 2].map((i) => (
                   <Sparkles
                     key={i}
-                    className={`h-3.5 w-3.5 ${i < hudStars ? 'fill-[#F59E0B] text-[#F59E0B]' : 'text-white/25'}`}
+                    className={`h-3.5 w-3.5 ${i < hudStars ? 'fill-[#F59E0B] text-brass' : 'text-white/25'}`}
                   />
                 ))}
               </span>
@@ -1063,21 +1063,21 @@ export function TrainingGym({
             <button
               type="button"
               onPointerDown={() => dispatchAction('DODGE_L')}
-              className="touch-btn min-h-[44px] border border-white/25 bg-[#1E2433] text-xs font-bold text-white active:bg-[#38BDF8] active:text-[#10131A]"
+              className="touch-btn min-h-[44px] border border-white/25 bg-[#1E2433] text-xs font-bold text-white active:bg-[#38BDF8] active:text-cream rounded-lg"
             >
               Slip L (A)
             </button>
             <button
               type="button"
               onPointerDown={() => dispatchAction('DUCK')}
-              className="touch-btn min-h-[44px] border border-white/25 bg-[#1E2433] text-xs font-bold text-white active:bg-[#38BDF8] active:text-[#10131A]"
+              className="touch-btn min-h-[44px] border border-white/25 bg-[#1E2433] text-xs font-bold text-white active:bg-[#38BDF8] active:text-cream rounded-lg"
             >
               Duck (S)
             </button>
             <button
               type="button"
               onPointerDown={() => dispatchAction('DODGE_R')}
-              className="touch-btn min-h-[44px] border border-white/25 bg-[#1E2433] text-xs font-bold text-white active:bg-[#38BDF8] active:text-[#10131A]"
+              className="touch-btn min-h-[44px] border border-white/25 bg-[#1E2433] text-xs font-bold text-white active:bg-[#38BDF8] active:text-cream rounded-lg"
             >
               Slip R (D)
             </button>
@@ -1093,14 +1093,14 @@ export function TrainingGym({
               }}
               onPointerUp={() => dispatchAction('GUARD_END')}
               onPointerCancel={() => dispatchAction('GUARD_END')}
-              className="touch-btn min-h-[44px] border border-[#38BDF8]/50 bg-[#17253B] text-xs font-bold text-[#38BDF8] active:bg-[#38BDF8] active:text-[#10131A]"
+              className="touch-btn min-h-[44px] border border-[#38BDF8]/50 bg-[#17253B] text-xs font-bold text-[#38BDF8] active:bg-[#38BDF8] active:text-cream rounded-lg"
             >
               Guard (W/Shift)
             </button>
             <button
               type="button"
               onPointerDown={() => dispatchAction('STAR_UPPER')}
-              className="touch-btn col-span-2 min-h-[44px] border border-[#F59E0B] bg-[#422006] text-xs font-bold text-[#FDE047] active:bg-[#F59E0B] active:text-[#10131A]"
+              className="touch-btn col-span-2 min-h-[44px] border border-brass bg-[#422006] text-xs font-bold text-brass active:bg-brass active:text-cream rounded-lg"
             >
               Star Uppercut (Space)
             </button>
@@ -1134,14 +1134,14 @@ export function TrainingGym({
                     isCharging
                       ? isMax
                         ? 'scale-[0.97] border-[#FDE047] bg-[#7F1D1D] ring-1 ring-[#FDE047]'
-                        : 'scale-[0.97] border-[#F59E0B] bg-[#991B1B]'
+                        : 'scale-[0.97] border-brass bg-[#991B1B]'
                       : `border-white/25 ${btn.bg}`
                   }`}
                 >
                   {isCharging && cRatio > 0.01 && (
                     <div
                       className={`pointer-events-none absolute inset-x-0 bottom-0 ${
-                        isMax ? 'bg-[#FDE047]/70' : 'bg-[#F59E0B]/55'
+                        isMax ? 'bg-[#FDE047]/70' : 'bg-brass/55'
                       }`}
                       style={{height: `${Math.round(cRatio * 100)}%`}}
                     />
@@ -1163,7 +1163,7 @@ export function TrainingGym({
                 setHudStars(engineRef.current.heroStars);
                 soundEngine.starGain();
               }}
-              className="touch-btn col-span-2 min-h-[44px] border border-white/20 bg-[#1F2430] text-xs font-bold text-white/85 hover:text-white"
+              className="touch-btn col-span-2 min-h-[44px] border border-white/20 bg-[#1F2430] text-xs font-bold text-white/85 hover:text-white rounded-lg"
             >
               +1 Test Star Charge
             </button>
@@ -1171,27 +1171,27 @@ export function TrainingGym({
         </div>
 
         {/* Drill Objective & Checklist Panel */}
-        <div className="flex flex-col justify-between gap-4 border-2 border-[#10131A] bg-white p-5 manga-shadow lg:col-span-4">
+        <div className="flex flex-col justify-between gap-4 border border-line bg-panel p-5 manga-shadow lg:col-span-4 rounded-lg">
           <div>
-            <p className="text-xs font-bold text-[#DC2626]">
+            <p className="text-xs font-bold text-ember">
               {activeDrill.mechanicTag} · Drill {activeDrill.number}/{TRAINING_DRILLS.length}
             </p>
-            <h2 className="mt-1 font-display text-3xl font-black leading-none text-[#10131A]">
+            <h2 className="mt-1 font-display text-3xl font-black leading-none text-cream">
               {activeDrill.title}
             </h2>
-            <p className="mt-3 text-sm font-semibold text-[#232836]">{activeDrill.goalLabel}</p>
+            <p className="mt-3 text-sm font-semibold text-cream/85">{activeDrill.goalLabel}</p>
 
             {/* Progress bar */}
             <div className="mt-3">
-              <div className="flex justify-between font-mono-num text-xs text-[#525866]">
+              <div className="flex justify-between font-mono-num text-xs text-mist">
                 <span>Progress</span>
-                <strong className={activeDone ? 'text-[#059669]' : 'text-[#10131A]'}>
+                <strong className={activeDone ? 'text-leaf' : 'text-cream'}>
                   {activeDone ? 'DONE' : `${activeProg}/${activeDrill.goalCount}`}
                 </strong>
               </div>
-              <div className="mt-1.5 h-3 w-full overflow-hidden border-2 border-[#10131A] bg-[#F4F1EA]">
+              <div className="mt-1.5 h-3 w-full overflow-hidden border border-line bg-panel2 rounded-lg">
                 <div
-                  className={`h-full transition-[width] duration-200 ${activeDone ? 'bg-[#16A34A]' : 'bg-[#DC2626]'}`}
+                  className={`h-full transition-[width] duration-200 ${activeDone ? 'bg-[#16A34A]' : 'bg-crimson'}`}
                   style={{
                     width: `${activeDone ? 100 : Math.min(100, Math.round((activeProg / Math.max(1, activeDrill.goalCount)) * 100))}%`,
                   }}
@@ -1199,24 +1199,24 @@ export function TrainingGym({
               </div>
             </div>
 
-            <div className="mt-4 border-t border-[#10131A]/15 pt-3 text-xs text-[#525866]">
-              <p className="font-bold text-[#10131A]">Controls</p>
+            <div className="mt-4 border-t border-line/60 pt-3 text-xs text-mist">
+              <p className="font-bold text-cream">Controls</p>
               <p className="mt-1">{activeDrill.controlsHint}</p>
             </div>
 
-            <div className="mt-4 border-t border-[#10131A]/15 pt-3 text-xs text-[#525866]">
-              <p className="font-bold text-[#10131A]">Coach Tip</p>
+            <div className="mt-4 border-t border-line/60 pt-3 text-xs text-mist">
+              <p className="font-bold text-cream">Coach Tip</p>
               <p className="mt-1 whitespace-normal break-words leading-snug">{activeDrill.coachHint}</p>
             </div>
           </div>
 
-          <div className="space-y-2 border-t border-[#10131A]/15 pt-4">
+          <div className="space-y-2 border-t border-line/60 pt-4">
             <div className="flex gap-2">
               <button
                 type="button"
                 disabled={drillIdx === 0}
                 onClick={() => selectDrill(drillIdx - 1)}
-                className="touch-btn min-h-[42px] flex-1 border-2 border-[#10131A] bg-[#F4F1EA] text-xs font-bold text-[#10131A] disabled:opacity-35"
+                className="touch-btn min-h-[42px] flex-1 border border-line bg-panel2 text-xs font-bold text-cream disabled:opacity-35 rounded-lg"
               >
                 Previous
               </button>
@@ -1224,7 +1224,7 @@ export function TrainingGym({
                 <button
                   type="button"
                   onClick={() => selectDrill(drillIdx + 1)}
-                  className="touch-btn min-h-[42px] flex-1 border-2 border-[#10131A] bg-[#DC2626] text-xs font-bold text-white hover:bg-[#B91C1C]"
+                  className="touch-btn min-h-[42px] flex-1 border border-line bg-crimson text-xs font-bold text-white hover:bg-[#E93A50] rounded-lg"
                 >
                   Next Drill
                 </button>
@@ -1232,7 +1232,7 @@ export function TrainingGym({
                 <button
                   type="button"
                   onClick={onStartJourney}
-                  className="touch-btn min-h-[42px] flex-1 border-2 border-[#10131A] bg-[#F59E0B] text-xs font-bold text-[#10131A]"
+                  className="touch-btn min-h-[42px] flex-1 border border-line bg-brass text-xs font-bold text-ink rounded-lg"
                 >
                   Enter Journey
                 </button>
@@ -1245,7 +1245,7 @@ export function TrainingGym({
                 setCompletedDrills((prev) => ({...prev, [activeDrill.id]: false}));
                 selectDrill(drillIdx);
               }}
-              className="touch-btn inline-flex min-h-[38px] w-full items-center justify-center gap-1.5 text-xs font-bold text-[#525866] hover:text-[#10131A]"
+              className="touch-btn inline-flex min-h-[38px] w-full items-center justify-center gap-1.5 text-xs font-bold text-mist hover:text-cream"
             >
               <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
               Repeat Current Drill

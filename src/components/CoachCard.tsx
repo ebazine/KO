@@ -40,7 +40,7 @@ export function CoachCard({
       >
         <div className="mx-auto flex w-full max-w-6xl min-w-0 items-start gap-2 sm:items-center sm:gap-2.5">
           <div
-            className="h-6 w-6 shrink-0 overflow-hidden border border-white/60 bg-[#1E2433] sm:h-8 sm:w-8"
+            className="h-6 w-6 shrink-0 overflow-hidden border border-white/60 bg-[#1E2433] sm:h-8 sm:w-8 rounded-lg"
             style={{borderColor: accent}}
           >
             {!imgErr ? (
@@ -70,11 +70,11 @@ export function CoachCard({
 
   return (
     <div
-      className={`w-full max-w-full min-w-0 overflow-visible border-2 border-[#10131A] bg-white p-2.5 manga-shadow-sm sm:p-3.5 ${className}`}
+      className={`w-full max-w-full min-w-0 overflow-visible border border-line bg-panel p-2.5 manga-shadow-sm sm:p-3.5 rounded-lg ${className}`}
     >
       <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:gap-3.5">
         <div className="flex items-center gap-2.5 sm:block sm:shrink-0">
-          <div className="h-10 w-10 shrink-0 overflow-hidden border-2 border-[#10131A] bg-[#14171F] sm:h-14 sm:w-14">
+          <div className="h-10 w-10 shrink-0 overflow-hidden border border-line bg-[#0F1730] sm:h-14 sm:w-14 rounded-lg">
             {!imgErr ? (
               <img
                 src={COACH_PORTRAIT_URL}
@@ -84,16 +84,16 @@ export function CoachCard({
                 className="h-full w-full object-cover object-top"
               />
             ) : (
-              <span className="flex h-full w-full items-center justify-center font-display text-base font-black text-[#F59E0B] sm:text-xl">
+              <span className="flex h-full w-full items-center justify-center font-display text-base font-black text-brass sm:text-xl">
                 CM
               </span>
             )}
           </div>
           <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[10px] font-bold sm:hidden">
-            <span className="text-[#10131A]">{COACH_NAME}</span>
-            <span aria-hidden="true" className="text-[#525866]">·</span>
-            <span className="text-[#525866]">{COACH_ROLE}</span>
-            <span aria-hidden="true" className="text-[#525866]">·</span>
+            <span className="text-cream">{COACH_NAME}</span>
+            <span aria-hidden="true" className="text-mist">·</span>
+            <span className="text-mist">{COACH_ROLE}</span>
+            <span aria-hidden="true" className="text-mist">·</span>
             <span className="break-words" style={{color: accent}}>
               {label ?? MOOD_LABEL[mood]}
             </span>
@@ -101,15 +101,15 @@ export function CoachCard({
         </div>
         <div className="min-w-0 max-w-full flex-1">
           <div className="hidden flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] font-bold sm:flex">
-            <span className="text-[#10131A]">{COACH_NAME}</span>
-            <span aria-hidden="true" className="text-[#525866]">·</span>
-            <span className="text-[#525866]">{COACH_ROLE}</span>
-            <span aria-hidden="true" className="text-[#525866]">·</span>
+            <span className="text-cream">{COACH_NAME}</span>
+            <span aria-hidden="true" className="text-mist">·</span>
+            <span className="text-mist">{COACH_ROLE}</span>
+            <span aria-hidden="true" className="text-mist">·</span>
             <span className="break-words" style={{color: accent}}>
               {label ?? MOOD_LABEL[mood]}
             </span>
           </div>
-          <p className="w-full max-w-full whitespace-normal break-words text-[clamp(12px,2.9vw,14px)] leading-snug text-[#232836] sm:mt-1">
+          <p className="w-full max-w-full whitespace-normal break-words text-[clamp(12px,2.9vw,14px)] leading-snug text-cream/85 sm:mt-1">
             &ldquo;{text}&rdquo;
           </p>
         </div>

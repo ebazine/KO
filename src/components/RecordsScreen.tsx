@@ -23,17 +23,17 @@ export function RecordsScreen({
 
   return (
     <div className="mx-auto w-full max-w-7xl px-4 pb-16 pt-6 sm:px-6 lg:px-8">
-      <div className="flex flex-wrap items-end justify-between gap-4 border-b-2 border-[#10131A] pb-4">
+      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-line pb-4">
         <div>
-          <h1 className="font-display text-5xl font-black tracking-tight text-[#10131A]">
-            Career Records
+          <h1 className="print-brass text-6xl font-black leading-[0.86]">
+            THE RECORD
           </h1>
-          <p className="mt-1 text-sm text-[#525866]">
-            Saved locally on your device. Track your journey from Block to World Finals, KO times, and XP.
+          <p className="mt-1 text-sm text-mist">
+            Every opponent, every result. Saved on this device.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-3">
-          <label className="inline-flex min-h-[42px] cursor-pointer items-center gap-2 border-2 border-[#10131A] bg-white px-3.5 text-xs font-bold text-[#10131A]">
+          <label className="inline-flex min-h-[42px] cursor-pointer items-center gap-2 border border-line bg-panel px-3.5 text-xs font-bold text-cream rounded-lg">
             <input
               type="checkbox"
               checked={progress.reducedMotion}
@@ -45,7 +45,7 @@ export function RecordsScreen({
           <button
             type="button"
             onClick={onResetRecords}
-            className="touch-btn inline-flex min-h-[42px] items-center gap-1.5 border-2 border-[#10131A] bg-white px-4 text-xs font-bold text-[#DC2626] hover:bg-[#FEF2F2]"
+            className="touch-btn inline-flex min-h-[42px] items-center gap-1.5 border border-line bg-panel px-4 text-xs font-bold text-ember hover:bg-[#FEF2F2] rounded-lg"
           >
             <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
             Reset Career
@@ -55,37 +55,37 @@ export function RecordsScreen({
 
       {/* Summary Row */}
       <div className="mt-6 grid grid-cols-2 gap-4 sm:grid-cols-4">
-        <div className="border-2 border-[#10131A] bg-white p-4 manga-shadow-sm">
-          <p className="text-xs font-semibold text-[#525866]">Boxer Level</p>
-          <p className="mt-1 font-mono-num text-3xl font-bold text-[#10131A]">
+        <div className="border border-line bg-panel p-4 manga-shadow-sm rounded-lg">
+          <p className="text-xs font-semibold text-mist">Boxer Level</p>
+          <p className="mt-1 font-mono-num text-3xl font-bold text-cream">
             Lv {levelInfo.level}
           </p>
         </div>
-        <div className="border-2 border-[#10131A] bg-white p-4 manga-shadow-sm">
-          <p className="text-xs font-semibold text-[#525866]">Career W / L</p>
-          <p className="mt-1 font-mono-num text-3xl font-bold text-[#10131A]">
+        <div className="border border-line bg-panel p-4 manga-shadow-sm rounded-lg">
+          <p className="text-xs font-semibold text-mist">Career W / L</p>
+          <p className="mt-1 font-mono-num text-3xl font-bold text-cream">
             {progress.totalWins}-{progress.totalLosses}
           </p>
         </div>
-        <div className="border-2 border-[#10131A] bg-white p-4 manga-shadow-sm">
-          <p className="text-xs font-semibold text-[#525866]">Fighters Beaten</p>
-          <p className="mt-1 font-mono-num text-3xl font-bold text-[#10131A]">
+        <div className="border border-line bg-panel p-4 manga-shadow-sm rounded-lg">
+          <p className="text-xs font-semibold text-mist">Fighters Beaten</p>
+          <p className="mt-1 font-mono-num text-3xl font-bold text-cream">
             {clearedCount}/{OPPONENTS.length}
           </p>
         </div>
-        <div className="border-2 border-[#10131A] bg-white p-4 manga-shadow-sm">
-          <p className="text-xs font-semibold text-[#525866]">Total Career XP</p>
-          <p className="mt-1 font-mono-num text-3xl font-bold text-[#DC2626]">
+        <div className="border border-line bg-panel p-4 manga-shadow-sm rounded-lg">
+          <p className="text-xs font-semibold text-mist">Total Career XP</p>
+          <p className="mt-1 font-mono-num text-3xl font-bold text-ember">
             {levelInfo.totalXp}
           </p>
         </div>
       </div>
 
       {/* Records Table */}
-      <div className="mt-8 overflow-x-auto border-2 border-[#10131A] bg-white manga-shadow">
+      <div className="mt-8 overflow-x-auto border border-line bg-panel manga-shadow rounded-lg">
         <table className="w-full min-w-[700px] border-collapse text-left text-sm">
           <thead>
-            <tr className="border-b-2 border-[#10131A] bg-[#10131A] text-xs font-semibold text-white">
+            <tr className="border-b border-line bg-[#0C1226] text-xs font-semibold text-white">
               <th className="px-4 py-3">Opponent</th>
               <th className="px-4 py-3">Stage</th>
               <th className="px-4 py-3">Origin</th>
@@ -102,22 +102,22 @@ export function RecordsScreen({
               const stageName = CIRCUITS.find((c) => c.id === fighter.stage)?.shortName ?? fighter.stage;
               const unlocked = isStageUnlocked(fighter.stage, progress, getOpponentIdsForStage);
               return (
-                <tr key={fighter.id} className="border-b border-[#10131A]/12 last:border-b-0">
-                  <td className="px-4 py-3.5 font-bold text-[#10131A]">{fighter.name}</td>
-                  <td className="px-4 py-3.5 text-[#525866]">{stageName}</td>
-                  <td className="px-4 py-3.5 text-xs text-[#525866]">
+                <tr key={fighter.id} className="border-b border-line/60 last:border-b-0">
+                  <td className="px-4 py-3.5 font-bold text-cream">{fighter.name}</td>
+                  <td className="px-4 py-3.5 text-mist">{stageName}</td>
+                  <td className="px-4 py-3.5 text-xs text-mist">
                     {fighter.city} ({fighter.countryCode})
                   </td>
-                  <td className="px-4 py-3.5 text-xs font-bold text-[#525866]">
+                  <td className="px-4 py-3.5 text-xs font-bold text-mist">
                     {getOpponentTierLabel(fighter.difficulty)}
                   </td>
-                  <td className="px-4 py-3.5 font-mono-num text-[#10131A]">
+                  <td className="px-4 py-3.5 font-mono-num text-cream">
                     {rec?.wins ?? 0} - {rec?.losses ?? 0}
                   </td>
-                  <td className="px-4 py-3.5 font-mono-num text-[#10131A]">
+                  <td className="px-4 py-3.5 font-mono-num text-cream">
                     {rec?.bestKoMs != null ? formatKoTime(rec.bestKoMs) : '—'}
                   </td>
-                  <td className="px-4 py-3.5 font-mono-num font-bold text-[#DC2626]">
+                  <td className="px-4 py-3.5 font-mono-num font-bold text-ember">
                     {rec?.bestGrade ?? '—'}
                   </td>
                   <td className="px-4 py-3.5 text-right">
@@ -125,13 +125,13 @@ export function RecordsScreen({
                       <button
                         type="button"
                         onClick={() => onChallenge(fighter)}
-                        className="touch-btn inline-flex min-h-[36px] items-center gap-1 text-xs font-bold text-[#DC2626] hover:underline"
+                        className="touch-btn inline-flex min-h-[36px] items-center gap-1 text-xs font-bold text-ember hover:underline"
                       >
                         Fight
                         <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
                       </button>
                     ) : (
-                      <span className="text-xs text-[#525866]/70">Locked</span>
+                      <span className="text-xs text-mist/70">Locked</span>
                     )}
                   </td>
                 </tr>

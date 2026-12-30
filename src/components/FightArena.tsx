@@ -16,6 +16,7 @@ import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {soundEngine} from '../game/audio';
 import {getCornerBreakAdvice, getLiveFightCoachTip} from '../game/coach';
 import {CoachCard} from './CoachCard';
+import {FightHud} from './FightHud';
 import {StrategyNotebookPanel} from './StrategyNotebookPanel';
 import {
   COMBO_WINDOW_SEC,
@@ -51,17 +52,28 @@ import {
   type GamepadSnapshot,
   type PunchAction,
 } from '../game/controls';
+import {
+  chooseDefense,
+  createDefenseBrain,
+  favouritePunch,
+  getDefenseTier,
+  learnPunch,
+  legsCost,
+  type DefenseBrain,
+} from '../game/defense';
 import {getDifficultyConfig} from '../game/difficulty';
 import {
   ROUND_DURATION_SEC,
   computeBoxerGearModifiers,
   getBoutRoundConfig,
 } from '../game/gear';
+import {RING_WALK_SEC, WALK_SEC, drawRingWalkFrame} from '../game/ringWalk';
+import {reportFrameTime} from '../game/lighting';
+import {CARD_TIMES, JUDGES_SEC, VERDICT_AT, drawCeremonyFrame} from '../game/ceremony';
+import {drawCornerBreakFrame} from '../game/corner';
 import {computeSkillEffects} from '../game/skills';
 import {
-  drawCeremonyFrame,
   drawCombatFrame,
-  drawCornerBreakFrame,
   drawGroundAndPoundFrame,
   drawKoReplayFrame,
   preloadStageBackdrops,
@@ -106,6 +118,10 @@ interface FightArenaProps {
   reducedMotion: boolean;
   scoutEntry?: OpponentScoutEntry | null;
   onSaveScoutEntry?: (next: OpponentScoutEntry) => void;
+  /** Shown on the tale of the tape. */
+  heroRecord: string;
+  /** Skip the walks and open on the face-off, for a rematch. */
+  shortIntro?: boolean;
   onToggleMute: () => void;
   onExit: () => void;
   onFinish: (result: FightResult) => void;
@@ -115,8 +131,8 @@ const REPLAY_SHOT_DURATION_SEC = 1.38;
 const MAX_RECORDED_PUNCHES = 5;
 const ULTRA_KO_MIN_HP = 1;
 const ULTRA_KO_MAX_HP = 3;
-const DECISION_CEREMONY_SEC = 10.0;
-const WINNER_CEREMONY_SEC = 4.2;
+const WINNER_CEREMONY_SEC = 6.4;
+const TITLE_CEREMONY_SEC = 8.2;
 
 function isUltraKoHpRange(hp: number): boolean {
   const units = Math.ceil(hp);
@@ -184,7 +200,25 @@ interface EngineState {
   bossHitSide: 'left' | 'right' | 'center';
   bossHitZone: 'head' | 'body';
   bossGuardZone: 'high' | 'low' | 'full';
-  bossDodgeDir: 'left' | 'right' | 'duck';
+  bossDodgeDir: 'left' | 'right' | 'duck' | 'pull';
+  /** What he has learned about the player this bout. */
+  bossBrain: DefenseBrain;
+  /** The current player punch has been answered (or deliberately not). */
+  bossAnswered: boolean;
+  /** He chose not to react, so this punch lands clean on an open zone. */
+  bossCaughtFlat: boolean;
+  bossSawCharge: boolean;
+  bossChargeWatch: number;
+  bossChainHits: number;
+  bossPoiseHits: number;
+  bossRiposte: boolean;
+  /** Lateral footwork in ring units, eased toward bossFootTarget. */
+  bossFootX: number;
+  bossFootTarget: number;
+  bossFootTimer: number;
+  bossReadCalled: boolean;
+  lastPunchThrownAt: number;
+  punchIsTimed: boolean;
   bossNeutralHits: number;
   bossInStunChain: boolean;
   bossFatigue: number;
@@ -296,7 +330,11 @@ interface EngineState {
   roundBreakLastCard: {round: number; hero: number; boss: number} | null;
   roundBreakGlugCount: number;
   roundBreakWarned: boolean;
+  introActive: boolean;
+  introTime: number;
+  introCue: number;
   ceremonyActive: boolean;
+  ceremonyPyro: number;
   ceremonyTimer: number;
   ceremonyDuration: number;
   ceremonyIsDecision: boolean;
@@ -396,6 +434,7 @@ function makeEngine(
   boxer: BoxerProfile,
   opponent: Opponent,
   difficultyTier: DifficultyTier,
+  shortIntro = false,
 ): EngineState {
   const diff = getDifficultyConfig(difficultyTier);
   const gear = computeBoxerGearModifiers(boxer.equippedGear);
@@ -456,6 +495,20 @@ function makeEngine(
     bossHitZone: 'head',
     bossGuardZone: guardProf.defaultGuard,
     bossDodgeDir: 'right',
+    bossBrain: createDefenseBrain(),
+    bossAnswered: false,
+    bossCaughtFlat: false,
+    bossSawCharge: false,
+    bossChargeWatch: 0,
+    bossChainHits: 0,
+    bossPoiseHits: 0,
+    bossRiposte: false,
+    bossFootX: 0,
+    bossFootTarget: 0,
+    bossFootTimer: 0.8,
+    bossReadCalled: false,
+    lastPunchThrownAt: -9,
+    punchIsTimed: true,
     bossNeutralHits: 0,
     bossInStunChain: false,
     bossFatigue: 0,
@@ -567,7 +620,11 @@ function makeEngine(
     roundBreakLastCard: null,
     roundBreakGlugCount: 0,
     roundBreakWarned: false,
+    introActive: true,
+    introTime: shortIntro ? WALK_SEC * 2 : 0,
+    introCue: 0,
     ceremonyActive: false,
+    ceremonyPyro: 0,
     ceremonyTimer: 0,
     ceremonyDuration: WINNER_CEREMONY_SEC,
     ceremonyIsDecision: false,
@@ -638,12 +695,15 @@ export function FightArena({
   reducedMotion,
   scoutEntry,
   onSaveScoutEntry,
+  heroRecord,
+  shortIntro = false,
   onToggleMute,
   onExit,
   onFinish,
 }: FightArenaProps) {
   const circuit = getCircuitMeta(opponent.circuit);
   const diff = getDifficultyConfig(difficultyTier);
+  const defense = getDefenseTier(difficultyTier);
   const style = useMemo(() => getOpponentFightStyle(opponent), [opponent]);
   const guardProf = useMemo(() => getTacticalGuardProfile(style.id), [style.id]);
   const gear = useMemo(() => computeBoxerGearModifiers(boxer.equippedGear), [boxer.equippedGear]);
@@ -660,7 +720,10 @@ export function FightArena({
   );
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
-  const engineRef = useRef<EngineState>(makeEngine(boxer, opponent, difficultyTier));
+  const engineRef = useRef<EngineState>(null as unknown as EngineState);
+  if (!engineRef.current) {
+    engineRef.current = makeEngine(boxer, opponent, difficultyTier, shortIntro);
+  }
   const lastHudPushRef = useRef(0);
   const scoutLiveRef = useRef<OpponentScoutEntry>(
     (() => {
@@ -737,6 +800,8 @@ export function FightArena({
       bossMaxStamina: e.bossMaxStamina,
       bossFatigued: false,
       bossKnockdowns: 0,
+      introActive: true,
+      bossRead: 0,
       bossStateLabel: 'READY',
       bossTellDir: null,
       round: 1,
@@ -879,7 +944,7 @@ export function FightArena({
   const drainBossStamina = useCallback(
     (e: EngineState, amount: number, isBodyShot: boolean) => {
       const wasFatigued = e.bossFatigued;
-      e.bossStamina = Math.max(0, e.bossStamina - amount);
+      e.bossStamina = Math.max(0, e.bossStamina - amount / defense.conditioning);
       e.bossFatigue = Math.min(100, 100 - (e.bossStamina / Math.max(1, e.bossMaxStamina)) * 100);
       if (e.bossStamina <= 14) {
         e.bossFatigued = true;
@@ -892,7 +957,7 @@ export function FightArena({
         spawnCallout(e, 'GASSED!!', 0.5, 0.25, '#10131A', '#38BDF8', 1.24);
       }
     },
-    [spawnBurst, spawnCallout],
+    [defense.conditioning, spawnBurst, spawnCallout],
   );
 
   const enterUltraKo = useCallback(
@@ -1117,6 +1182,125 @@ e.bossActiveTell = null;
     [recordPunch, reducedMotion, seedMatSplats, spawnBurst, spawnCallout],
   );
 
+  /** The opponent sees a punch leave the shoulder and decides what to do about it. */
+  const answerPunch = useCallback(
+    (e: EngineState, move: PunchMove) => {
+      e.bossAnswered = true;
+      const chargeTier = getChargeProfile(e.heroActiveChargeRatio, skills.chargeTier2Threshold).tier;
+      const zone: 'head' | 'body' = move === 'BL' || move === 'BR' ? 'body' : 'head';
+      const hurt = e.bossPose === 'STUNNED' || (e.bossPose === 'HIT' && e.bossInStunChain);
+      const levelChange = e.lastPunchZone !== null && e.lastPunchZone !== zone;
+
+      const learnRate = defense.learn * (hurt ? 0.35 : 1) * Math.min(1.5, style.adaptGuardMul);
+
+      // Hurt, but he has eaten enough to know where the next one is coming from.
+      if (hurt) {
+        const wise = difficultyTier !== 'easy' && e.bossBrain.read > 0.6 ? 2 : 0;
+        const extra = e.bossChainHits - (defense.freeHits - wise) + 1;
+        const chance =
+          (defense.coverUp + extra * 0.1 + e.bossBrain.read * 0.3 + (opponent.difficulty - 1) * 0.03) *
+          (e.bossFatigued ? 0.35 : 1) *
+          (chargeTier === 2 || move === 'STAR' ? 0 : 1);
+        learnPunch(e.bossBrain, move, learnRate);
+        if (extra > 0 && Math.random() < chance) {
+          e.bossPose = 'BLOCK';
+          e.bossPoseTimer = 0;
+          e.bossPoseDur = 0.55;
+          e.bossGuardZone = 'full';
+          e.bossInStunChain = false;
+          e.bossStunHitsLeft = 0;
+          e.bossChainHits = 0;
+          e.bossGuardPressure = 0;
+          e.bossNextAttackTimer = Math.max(0.3, 0.55 * diff.delayMul);
+          spawnCallout(e, 'COVERS UP!', 0.5, 0.27, '#FFFFFF', '#334155', 1.05);
+        }
+        return;
+      }
+      e.bossChainHits = 0;
+
+      // Late in his recovery the hands are already back home.
+      const recovering =
+        e.bossPose === 'RECOVERY' &&
+        e.bossPoseTimer / Math.max(0.01, e.bossPoseDur) >=
+          defense.openWindow * (1 - e.bossBrain.read * 0.45);
+      const posing =
+        difficultyTier !== 'easy' && (e.bossPose === 'TAUNT' || e.bossPose === 'GETUP');
+      const canReact =
+        e.bossPose === 'IDLE' ||
+        e.bossPose === 'BLOCK' ||
+        e.bossPose === 'HIT' ||
+        posing ||
+        recovering;
+
+      if (!canReact) {
+        learnPunch(e.bossBrain, move, learnRate * 0.5);
+        return;
+      }
+
+      const choice = chooseDefense({
+        move,
+        chargeTier,
+        guard: e.bossGuardZone,
+        tier: defense,
+        style,
+        rank: opponent.difficulty,
+        brain: e.bossBrain,
+        fatigued: e.bossFatigued,
+        staminaRatio: e.bossStamina / Math.max(1, e.bossMaxStamina),
+        playerHasAngle: e.heroCounterType !== 'none',
+        levelChange,
+        flinches: e.bossPose === 'HIT' ? Math.min(4, e.bossNeutralHits) : 0,
+        posing: e.bossPose === 'GETUP',
+        sawCharge: e.bossSawCharge,
+      });
+      learnPunch(e.bossBrain, move, learnRate);
+      e.bossSawCharge = false;
+
+      if (choice === 'none') {
+        e.bossCaughtFlat = true;
+        return;
+      }
+      if (recovering) {
+        e.bossActivePattern = null;
+        e.bossActiveTell = null;
+      }
+      if (choice === 'guard') {
+        e.bossGuardZone =
+          e.bossZoneStreak >= 2 && Math.random() < guardProf.shellLockChance
+            ? 'full'
+            : zone === 'head'
+              ? 'high'
+              : 'low';
+        e.bossPose = 'BLOCK';
+        e.bossPoseTimer = 0;
+        e.bossPoseDur = 0.4;
+        return;
+      }
+      e.bossPose = 'DODGE';
+      e.bossPoseTimer = 0;
+      e.bossPoseDur = Math.max(0.3, 0.46 - opponent.difficulty * 0.02);
+      e.bossDodgeDir =
+        choice === 'slip_left' ? 'left' : choice === 'slip_right' ? 'right' : choice;
+      e.bossBrain.legs = Math.max(0, e.bossBrain.legs - legsCost(choice));
+      e.bossInStunChain = false;
+      e.bossNeutralHits = 0;
+      e.bossRiposte =
+        !e.bossFatigued && Math.random() < defense.riposte * (0.75 + style.counterSnapBonus * 2);
+      drainBossStamina(e, 3.2, false);
+    },
+    [
+      defense,
+      diff.delayMul,
+      difficultyTier,
+      drainBossStamina,
+      guardProf.shellLockChance,
+      opponent.difficulty,
+      skills.chargeTier2Threshold,
+      spawnCallout,
+      style,
+    ],
+  );
+
   const resetCombo = useCallback((e: EngineState) => {
     e.comboCount = 0;
     e.comboMultiplier = 1;
@@ -1211,6 +1395,17 @@ e.bossActiveTell = null;
       spawnCallout,
     ],
   );
+
+  const endIntro = useCallback(() => {
+    const e = engineRef.current;
+    if (!e.introActive) return;
+    e.introActive = false;
+    e.lastPunchThrownAt = -9;
+    e.flashAlpha = reducedMotion ? 0 : 0.7;
+    e.flashColor = '#FFFFFF';
+    lastHudPushRef.current = 0;
+    soundEngine.bell(1);
+  }, [reducedMotion]);
 
   const completeCeremony = useCallback(() => {
     const e = engineRef.current;
@@ -1313,7 +1508,9 @@ e.bossActiveTell = null;
       e.ceremonyActive = true;
       e.ceremonyIsDecision = isDecision;
       e.ceremonyIsChampionship = isChamp;
-      e.ceremonyDuration = isDecision ? DECISION_CEREMONY_SEC : WINNER_CEREMONY_SEC;
+      e.ceremonyPyro = 0;
+      e.ceremonyDuration =
+        (isDecision ? JUDGES_SEC : 0) + (isChamp ? TITLE_CEREMONY_SEC : WINNER_CEREMONY_SEC);
       e.ceremonyTimer = e.ceremonyDuration;
       e.ceremonyResult = result;
       e.ceremonyCardsRevealed = 0;
@@ -1333,7 +1530,7 @@ e.bossActiveTell = null;
   const dispatchAction = useCallback(
     (action: CombatAction, chargeRatio = 0) => {
       const e = engineRef.current;
-      if (e.paused || e.ended || e.roundBreakTimer > 0) return;
+      if (e.paused || e.ended || e.introActive || e.roundBreakTimer > 0) return;
 
       // Tap recovery mini-game while hero is knocked down (blocked if 3-KD TKO defeat is pending!)
       if (e.knockdownTarget === 'hero') {
@@ -1605,8 +1802,14 @@ e.bossActiveTell = null;
         e.heroParryCounterReady = false;
       }
 
+      if (action === 'STAR_UPPER' && e.heroStars <= 0) return;
+      // A punch thrown on its own is a timed punch; a burst of taps is not.
+      e.punchIsTimed = e.time - e.lastPunchThrownAt > 0.3;
+      e.lastPunchThrownAt = e.time;
+      e.bossAnswered = false;
+      e.bossCaughtFlat = false;
+
       if (action === 'STAR_UPPER') {
-        if (e.heroStars <= 0) return;
         cancelCharge(e);
         const starCost =
           (0.5 + chargeProf.launchStaminaExtra * 0.65) *
@@ -1680,7 +1883,7 @@ e.bossActiveTell = null;
   const startPunchHold = useCallback(
     (action: ChargeableAction) => {
       const e = engineRef.current;
-      if (e.paused || e.ended || e.roundBreakTimer > 0 || e.ceremonyActive) return;
+      if (e.paused || e.ended || e.introActive || e.roundBreakTimer > 0 || e.ceremonyActive) return;
       // Ignore holding Star Uppercut when player has zero stars (outside instant slams/finishers)
       if (
         action === 'STAR_UPPER' &&
@@ -1732,10 +1935,19 @@ e.bossActiveTell = null;
     [cancelCharge, dispatchAction, getActionChargeSpeed],
   );
 
+  // Development-only handle used by the balance bots; stripped from production builds.
+  useEffect(() => {
+    if (!import.meta.env.DEV) return;
+    (window as unknown as Record<string, unknown>).__koFight = {
+      engine: engineRef.current,
+      dispatch: dispatchAction,
+      finish: finishBout,
+    };
+  }, [dispatchAction, finishBout]);
+
   useEffect(() => {
     preloadStageBackdrops();
     engineRef.current.ended = false;
-    soundEngine.bell(1);
     return () => {
       engineRef.current.ended = true;
     };
@@ -1907,23 +2119,28 @@ e.bossActiveTell = null;
         e.time += rawDt;
         e.ceremonyTimer = Math.max(0, e.ceremonyTimer - rawDt);
         const elapsed = Math.max(0, e.ceremonyDuration - e.ceremonyTimer);
+        const partyAt = e.ceremonyIsDecision ? JUDGES_SEC : 0;
         if (e.ceremonyIsDecision) {
-          const revealTimes = [1.05, 2.45, 3.85];
-          while (
-            e.ceremonyCardsRevealed < 3 &&
-            elapsed >= revealTimes[e.ceremonyCardsRevealed]
-          ) {
+          while (e.ceremonyCardsRevealed < 3 && elapsed >= CARD_TIMES[e.ceremonyCardsRevealed]) {
             soundEngine.cardReveal(e.ceremonyCardsRevealed);
             e.ceremonyCardsRevealed++;
           }
-          if (!e.ceremonyVerdictPlayed && elapsed >= 5.0) {
+          if (!e.ceremonyVerdictPlayed && elapsed >= VERDICT_AT) {
             e.ceremonyVerdictPlayed = true;
             soundEngine.tellCue('bass');
           }
-          if (!e.ceremonyHandRaisedPlayed && elapsed >= 6.4) {
+          if (!e.ceremonyHandRaisedPlayed && elapsed >= JUDGES_SEC) {
             e.ceremonyHandRaisedPlayed = true;
             soundEngine.verdictFanfare(e.ceremonyResult.victory, e.ceremonyIsChampionship);
           }
+        }
+        // Crowd and pyro follow the picture
+        const cues = e.ceremonyResult.victory ? [0.6, 2.4, 4.2] : [0.6];
+        if (e.ceremonyPyro < cues.length && elapsed - partyAt >= cues[e.ceremonyPyro]) {
+          const size = 0.25 + circuit.stageNumber * 0.1;
+          soundEngine.crowdRoar(e.ceremonyResult.victory ? size : size * 0.6, 2.6);
+          if (e.ceremonyResult.victory && circuit.stageNumber >= 3) soundEngine.pyro();
+          e.ceremonyPyro++;
         }
         if (e.ceremonyTimer <= 0) {
           completeCeremony();
@@ -1931,7 +2148,26 @@ e.bossActiveTell = null;
         }
       }
 
-      if (!e.paused && !e.ended) {
+      // Ring walk: nothing in the bout moves until the bell
+      if (!e.paused && e.introActive) {
+        e.time += rawDt;
+        const before = e.introTime;
+        e.introTime += rawDt;
+        const crossed = (at: number) => before < at && e.introTime >= at;
+        [0.72, WALK_SEC + 0.72].forEach((at) => {
+          if (crossed(at)) {
+            soundEngine.lightsUp();
+            soundEngine.crowdRoar(0.25 + circuit.stageNumber * 0.1, 2.2);
+          }
+        });
+        if (e.introTime < WALK_SEC * 2 && e.introTime >= e.introCue) {
+          soundEngine.walkDrum(Math.round(e.introCue / 0.36) % 4 === 0);
+          e.introCue += 0.36;
+        }
+        if (crossed(WALK_SEC * 2 + 0.36)) soundEngine.brutalKo();
+        if (e.introTime >= RING_WALK_SEC) endIntro();
+      } else if (!e.paused && !e.ended) {
+        reportFrameTime(rawDt * 1000);
         e.time += rawDt;
 
         e.speedLineIntensity = Math.max(0, e.speedLineIntensity - rawDt * 2.2);
@@ -2543,6 +2779,8 @@ e.bossActiveTell = null;
                 e.drySlipStreak = 0;
                 e.drySlipDecayTimer = 0;
                 e.heroParryCounterReady = false;
+                e.bossBrain.legs = 1;
+                e.bossBrain.read *= 0.7;
                 e.bossGuardZone = guardProf.defaultGuard;
                 e.bossGuardShiftTimer = guardProf.guardShiftMinSec;
                 flushScoutLog();
@@ -2676,6 +2914,15 @@ e.bossActiveTell = null;
               e.heroPoseTimer += dt;
 
               const move = actionToMove(e.heroPose);
+              if (
+                move &&
+                !e.bossAnswered &&
+                !e.heroImpactApplied &&
+                !e.finishHimActive &&
+                e.knockdownTarget === null
+              ) {
+                answerPunch(e, move);
+              }
               if (move && !e.heroImpactApplied && e.heroPoseTimer >= e.heroPoseDur * 0.44) {
                 e.heroImpactApplied = true;
                 const isStar = move === 'STAR';
@@ -2750,10 +2997,11 @@ e.bossActiveTell = null;
                   e.bossPose === 'STUNNED' ||
                   isFaceShotOnGroinPain ||
                   (e.bossPose === 'HIT' && e.bossInStunChain) ||
-                  e.bossPose === 'TAUNT';
+                  (e.bossPose === 'TAUNT' && e.bossCaughtFlat);
                 const bossCounterWindow =
                   e.bossPose === 'WINDUP' &&
                   e.bossActivePattern &&
+                  (e.punchIsTimed || difficultyTier === 'easy') &&
                   e.bossPoseTimer / Math.max(0.18, e.bossPoseDur) >=
                     e.bossActivePattern.glintTiming - 0.12;
 
@@ -2884,6 +3132,15 @@ e.bossActiveTell = null;
                       1.15,
                     );
                   }
+                } else if (isStar && e.bossPose === 'DODGE') {
+                  // A lone uppercut can be seen coming. It costs one star, not all of them.
+                  e.heroStars = Math.max(0, e.heroStars - 1);
+                  e.starsUsed += 1;
+                  e.heroStamina = Math.max(0, e.heroStamina - 1.6);
+                  resetCombo(e);
+                  soundEngine.dodge();
+                  spawnBurst(e, 0.5, 0.3, 8, '#E2E8F0', 'ink');
+                  spawnCallout(e, 'SAW IT COMING!', 0.5, 0.26, '#FFFFFF', '#B91C1C', 1.12);
                 } else if (isStar) {
                   const starsSpent = Math.max(1, e.heroStars);
                   const priorHits = e.comboCount;
@@ -2907,7 +3164,12 @@ e.bossActiveTell = null;
                           : priorHits === 3
                             ? 1.7
                             : 1.92;
-                  const dmg = Math.round((34 + starsSpent * 16) * powerMul * comboMul * koPowerMul);
+                  // One uppercut can decide a round, but not end a fresh opponent outright.
+                  const uppercutCap = difficultyTier === 'easy' ? 1 : defense.uppercutCap;
+                  const dmg = Math.min(
+                    Math.round((34 + starsSpent * 16) * powerMul * comboMul * koPowerMul),
+                    Math.max(1, Math.round(e.bossMaxHp * uppercutCap)),
+                  );
                   e.bossHp = Math.max(0, e.bossHp - dmg);
                   drainBossStamina(e, 24, false);
                   recordPunch(e, {
@@ -3114,7 +3376,25 @@ e.bossActiveTell = null;
                   e.bossHitSide = hitSide;
                   e.bossHitZone = isHead ? 'head' : 'body';
 
-                  if (wasRecovery) {
+                  e.bossChainHits += 1;
+                  if (wasRecovery && !isEarnedCounter && difficultyTier !== 'easy') {
+                    // He missed, but the player did not make him miss: a short opening, no star.
+                    e.bossPose = 'STUNNED';
+                    e.bossPoseTimer = 0;
+                    e.bossPoseDur = 0.8 + (completed?.stunExtendSec ?? 0);
+                    e.bossStunHitsLeft = 3 + skills.stunChainExtraHits;
+                    e.bossInStunChain = true;
+                    soundEngine.punchHit(true);
+                    spawnCallout(
+                      e,
+                      completed ? completed.callout : 'OPENING!',
+                      0.5,
+                      0.3,
+                      '#10131A',
+                      '#F4F1EA',
+                      1.02,
+                    );
+                  } else if (wasRecovery) {
                     const counterLabel =
                       moveSkillTag ??
                       (counterKind === 'parry'
@@ -3301,11 +3581,27 @@ e.bossActiveTell = null;
 
                   // 1. Boss is actively dodging -> clean whiff!
                   if (e.bossPose === 'DODGE') {
-                    e.heroStamina = Math.max(0, e.heroStamina - 1.2);
+                    // Hitting air is the most tiring thing in boxing.
+                    e.heroStamina = Math.max(0, e.heroStamina - defense.whiffCost);
                     resetCombo(e);
                     if (e.heroStamina <= 0) e.heroFatigued = true;
                     soundEngine.dodge();
-                    spawnCallout(e, 'MISS!', 0.5, 0.38, '#FFFFFF', '#475569', 0.9);
+                    const dodgeSide =
+                      e.bossDodgeDir === 'left' ? -0.12 : e.bossDodgeDir === 'right' ? 0.12 : 0;
+                    spawnBurst(e, 0.5 + dodgeSide, 0.34, 6, '#CBD5E1', 'ink');
+                    spawnCallout(
+                      e,
+                      e.bossDodgeDir === 'duck'
+                        ? 'DUCKED!'
+                        : e.bossDodgeDir === 'pull'
+                          ? 'PULLED BACK!'
+                          : 'SLIPPED!',
+                      0.5 + dodgeSide,
+                      0.24,
+                      '#10131A',
+                      '#E2E8F0',
+                      0.98,
+                    );
                   } else {
                     // 2. Proactive Tight Guard & Directional Blocking (active in BOTH IDLE & BLOCK!)
                     const stanceCoversZone =
@@ -3357,13 +3653,43 @@ e.bossActiveTell = null;
                       ),
                     );
 
+                    // He already chose at the shoulder: caught flat means it lands on an open zone.
+                    const openAndCaught = e.bossCaughtFlat && !stanceCoversZone;
                     const canDefendNow =
-                      e.bossPose === 'IDLE' ||
+                      !openAndCaught &&
+                      (e.bossPose === 'IDLE' ||
                       e.bossPose === 'BLOCK' ||
-                      (e.bossPose === 'HIT' && !e.bossInStunChain);
+                      (e.bossPose === 'HIT' && !e.bossInStunChain));
                     const roll = Math.random();
 
-                    if (canDefendNow && !stanceCoversZone && roll < dodgeChance) {
+                    // Loading or throwing: a light tap does not stop him, it only costs him some health.
+                    const walksThrough =
+                      (e.bossPose === 'WINDUP' || e.bossPose === 'STRIKE' || e.bossPose === 'FEINT') &&
+                      chargeProf.tier === 0 &&
+                      !e.bossFatigued &&
+                      e.bossPoiseHits < defense.poise + (defense.poise > 0 ? Math.round(e.bossBrain.read * 4) : 0);
+
+                    if (walksThrough) {
+                      e.bossPoiseHits += 1;
+                      const tradeDmg = Math.max(1, Math.round(3.4 * powerMul));
+                      e.bossHp = Math.max(0, e.bossHp - tradeDmg);
+                      recordPunch(e, {
+                        phase: 'standing',
+                        move,
+                        zone: incomingZone,
+                        side: hitSide,
+                        damage: tradeDmg,
+                        comboStep: Math.max(1, e.comboCount),
+                        isCounter: false,
+                        isFinisher: false,
+                        headSnapX: hitSide === 'left' ? 0.4 : -0.4,
+                        headSnapY: 0.1,
+                        hitsAtTime: 0,
+                      });
+                      soundEngine.blocked();
+                      spawnBurst(e, 0.5, isHead ? 0.35 : 0.48, 4, '#F59E0B', 'spark');
+                      spawnCallout(e, 'WALKS THROUGH!', 0.5, 0.4, '#FFFFFF', '#7F1D1D', 0.9);
+                    } else if (canDefendNow && !stanceCoversZone && roll < dodgeChance) {
                       // Boss actively slips/ducks a predictable open-zone swing!
                       e.bossPose = 'DODGE';
                       e.bossPoseTimer = 0;
@@ -3430,7 +3756,7 @@ e.bossActiveTell = null;
                         incomingZone === 'body',
                       );
 
-                      const guardBreakNeed = isFullShell ? 3.8 : 3.2;
+                      const guardBreakNeed = (isFullShell ? 3.8 : 3.2) * defense.guardSteel;
                       if (chargeProf.breaksGuard || e.bossGuardPressure >= guardBreakNeed) {
                         // Charged Haymaker or heavy sustained pressure CRUSHES the tight guard!
                         const crushDmg = chargeProf.breaksGuard ? Math.round(8 * powerMul) : 0;
@@ -3480,7 +3806,7 @@ e.bossActiveTell = null;
                           e.bossHp = Math.max(1, e.bossHp - pierceDmg);
                           e.roundHeroDmg += pierceDmg;
                         }
-                        e.heroStamina = Math.max(0, e.heroStamina - 1.35);
+                        e.heroStamina = Math.max(0, e.heroStamina - defense.blockCost);
                         e.bossNeutralHits = 0;
                         e.bossInStunChain = false;
                         resetCombo(e);
@@ -3705,8 +4031,10 @@ e.bossActiveTell = null;
                 }
 
                 // Check Boss Knockdown / Trigger "FINISH HIM!" Mode on final victory blow!
-                if (!e.brutalKoActive && !e.ultraKoActive && e.bossHp <= 0) {
-                  const wasComboUpperKO = isStar && e.comboCount >= 3;
+                if (!e.brutalKoActive && !e.ultraKoActive && !e.groundPoundActive && e.bossHp <= 0) {
+                  // The combo uppercut finish needs a softened opponent: he has to have been down once.
+                  const wasComboUpperKO =
+                    isStar && e.comboCount >= 3 && (e.bossKnockdowns >= 1 || difficultyTier === 'easy');
                   const isFinalVictoryBlow = e.bossRoundKnockdowns >= 2 || wasComboUpperKO;
 
                   const isSideHit = !isStar && (hitSide === 'left' || hitSide === 'right');
@@ -3837,6 +4165,49 @@ e.bossActiveTell = null;
               }
             }
 
+            // FOOTWORK, LEGS & READING THE PLAYER'S LOAD-UP
+            if (e.knockdownTarget === null && !e.finishHimActive) {
+              e.bossBrain.legs = Math.min(
+                1,
+                e.bossBrain.legs + dt * defense.legsRegen * (e.bossFatigued ? 0.35 : 1),
+              );
+              e.bossFootTimer -= dt;
+              if (e.bossFootTimer <= 0) {
+                const roam = e.bossFatigued ? 10 : 20 + style.dodgeMul * 16;
+                e.bossFootTarget = (Math.random() * 2 - 1) * roam;
+                e.bossFootTimer = 0.5 + Math.random() * 0.8;
+              }
+              const settled = e.bossPose === 'WINDUP' || e.bossPose === 'STRIKE';
+              e.bossFootX += ((settled ? 0 : e.bossFootTarget) - e.bossFootX) * Math.min(1, dt * 5.5);
+
+              const loading =
+                e.heroChargeAction !== null &&
+                computeChargeRatio(e.heroChargeTime, getActionChargeSpeed(e.heroChargeAction)) > 0.3;
+              if (loading && e.bossPose === 'IDLE' && !e.bossFatigued) {
+                e.bossChargeWatch += dt;
+                if (e.bossChargeWatch >= 0.24) {
+                  e.bossChargeWatch = 0;
+                  if (Math.random() < defense.reaction) {
+                    e.bossSawCharge = true;
+                    // Either he waits for it, or he beats it with a punch of his own.
+                    if (Math.random() < 0.4) {
+                      e.bossNextAttackTimer = Math.min(e.bossNextAttackTimer, 0.04);
+                    }
+                  }
+                }
+              } else {
+                e.bossChargeWatch = 0;
+              }
+
+              if (!e.bossReadCalled && e.bossBrain.read > 0.66 && difficultyTier !== 'easy') {
+                e.bossReadCalled = true;
+                spawnCallout(e, 'HE READS YOU!', 0.5, 0.2, '#FFFFFF', '#7C3AED', 1.08);
+                soundEngine.tellCue('zip');
+              } else if (e.bossReadCalled && e.bossBrain.read < 0.4) {
+                e.bossReadCalled = false;
+              }
+            }
+
             // BOSS AI STATE MACHINE (paused cleanly during the 5-second corner stool break!)
             if (
               !e.ended &&
@@ -3855,7 +4226,11 @@ e.bossActiveTell = null;
                 if (e.bossGuardShiftTimer <= 0 && !e.bossFatigued) {
                   const r = Math.random();
                   let nextGuard: GuardStance = guardProf.defaultGuard;
-                  if (r < guardProf.shellLockChance * 0.72) {
+                  // Once he has read the player, he parks his gloves where the punches go.
+                  const pet = favouritePunch(e.bossBrain);
+                  if (pet && pet !== 'STAR' && Math.random() < 0.3 + e.bossBrain.read * 0.6) {
+                    nextGuard = pet === 'HL' || pet === 'HR' ? 'high' : 'low';
+                  } else if (r < guardProf.shellLockChance * 0.72) {
                     nextGuard = 'full';
                   } else if (r < 0.65) {
                     nextGuard = guardProf.defaultGuard;
@@ -3867,9 +4242,10 @@ e.bossActiveTell = null;
                     guardProf.guardShiftMinSec +
                     Math.random() * (guardProf.guardShiftMaxSec - guardProf.guardShiftMinSec);
                 }
-                e.bossNextAttackTimer -= dt;
+                // An exhausted player is an invitation.
+                e.bossNextAttackTimer -= dt * (e.heroFatigued && difficultyTier !== 'easy' ? 1.7 : 1);
                 if (e.bossNextAttackTimer <= 0) {
-                  if (style.tauntChance > 0 && Math.random() < style.tauntChance) {
+                  if (!e.bossRiposte && style.tauntChance > 0 && Math.random() < style.tauntChance) {
                     e.bossPose = 'TAUNT';
                     e.bossPoseTimer = 0;
                     e.bossPoseDur = 0.85;
@@ -3938,7 +4314,7 @@ e.bossActiveTell = null;
                       0.88,
                       pat.feintChance * diff.feintMul * style.feintMul + slipTrapBonus,
                     );
-                    const willFeint = Math.random() < feintProb;
+                    const willFeint = !e.bossRiposte && Math.random() < feintProb;
                     recordBossAttackObserved(pat, willFeint);
                     if (willFeint) {
                       e.bossPose = 'FEINT';
@@ -3947,11 +4323,17 @@ e.bossActiveTell = null;
                     } else {
                       e.bossPose = 'WINDUP';
                       e.bossPoseTimer = 0;
+                      e.bossPoiseHits = 0;
                       const fatigueWindupMul = e.bossFatigued ? 1.24 : e.bossStamina < 38 ? 1.1 : 1;
+                      const riposteMul = e.bossRiposte ? 0.84 : 1;
                       e.bossPoseDur = Math.max(
-                        0.23,
-                        (pat.windupMs * diff.windupMul * fatigueWindupMul * rageSpd) / 1000,
+                        0.25,
+                        (pat.windupMs * diff.windupMul * fatigueWindupMul * rageSpd * riposteMul) / 1000,
                       );
+                      if (e.bossRiposte) {
+                        e.bossRiposte = false;
+                        spawnCallout(e, 'COUNTER INCOMING!', 0.5, 0.22, '#FDE047', '#B91C1C', 0.96);
+                      }
                     }
                   }
                 }
@@ -3963,6 +4345,7 @@ e.bossActiveTell = null;
                 }
               } else if (e.bossPose === 'BLOCK') {
                 e.bossPoseTimer += dt;
+                e.bossGuardPressure = Math.max(0, e.bossGuardPressure - dt * 0.5);
                 if (e.bossPoseTimer >= e.bossPoseDur) {
                   e.bossPose = 'IDLE';
                   e.bossPoseTimer = 0;
@@ -3974,16 +4357,16 @@ e.bossActiveTell = null;
                   e.bossPose = 'IDLE';
                   e.bossPoseTimer = 0;
                   e.bossNeutralHits = 0;
-                  e.bossNextAttackTimer = Math.min(
-                    e.bossNextAttackTimer,
-                    Math.max(0.14, 0.34 - style.counterSnapBonus),
-                  );
+                  e.bossNextAttackTimer = e.bossRiposte
+                    ? 0
+                    : Math.max(0.24, Math.min(e.bossNextAttackTimer, 0.6 - style.counterSnapBonus));
                 }
               } else if (e.bossPose === 'FEINT') {
                 e.bossPoseTimer += dt;
                 if (e.bossPoseTimer >= e.bossPoseDur && e.bossActivePattern) {
                   e.bossPose = 'WINDUP';
                   e.bossPoseTimer = 0;
+                  e.bossPoiseHits = 0;
                   const fatigueWindupMul = e.bossFatigued ? 1.24 : e.bossStamina < 38 ? 1.1 : 1;
                   const rageSpd = e.bossEnraged ? style.rageSpeedMul : 1;
                   e.bossPoseDur = Math.max(
@@ -4468,7 +4851,15 @@ e.bossActiveTell = null;
         const dpr = canvas.width / Math.max(1, w);
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-        if (e.ceremonyActive && e.ceremonyResult) {
+        if (e.introActive) {
+          drawRingWalkFrame(ctx, w, h, circuit, opponent, boxer, {
+            time: e.time,
+            elapsed: Math.min(e.introTime, RING_WALK_SEC - 0.001),
+            heroRecord,
+            rounds: roundCfg.maxRounds,
+            reducedMotion,
+          });
+        } else if (e.ceremonyActive && e.ceremonyResult) {
           const elapsed = Math.max(0, e.ceremonyDuration - e.ceremonyTimer);
           drawCeremonyFrame(ctx, w, h, circuit, opponent, boxer, {
             time: e.time,
@@ -4485,6 +4876,8 @@ e.bossActiveTell = null;
             heroName: boxer.name,
             opponentName: opponent.name,
             circuitTitle: circuit.name,
+            round: e.ceremonyResult.round,
+            reducedMotion,
           });
         } else {
 
@@ -4544,6 +4937,7 @@ e.bossActiveTell = null;
           bossHitZone: e.bossHitZone,
           bossGuardZone: e.bossGuardZone,
           bossDodgeDir: e.bossDodgeDir,
+          bossFootX: e.bossFootX,
           bossAttackKind: pat?.kind ?? null,
           bossAvoidDir: pat?.avoid ?? null,
           bossGlint: glint,
@@ -4715,6 +5109,9 @@ e.bossActiveTell = null;
           roundBreakDurationSec: e.roundBreakDuration,
           cornerAdvice: e.roundBreakTimer > 0 ? e.roundBreakAdvice : null,
           lastRoundCard: e.roundBreakLastCard,
+          introActive: e.introActive,
+          bossRead: e.bossBrain.read,
+          bossLegs: e.bossBrain.legs,
           ceremonyActive: e.ceremonyActive,
           ceremonyIsDecision: e.ceremonyIsDecision,
           ceremonyTimeLeft: Math.max(0, Math.ceil(e.ceremonyTimer)),
@@ -4785,7 +5182,7 @@ e.bossActiveTell = null;
 
     raf = requestAnimationFrame(step);
     return () => cancelAnimationFrame(raf);
-  }, [boxer, cancelCharge, circuit, completeCeremony, diff, difficultyTier, dispatchAction, drainBossStamina, enterGroundAndPound, enterUltraKo, escapeFromGroundAndPound, finishBout, flushScoutLog, gear, getActionChargeSpeed, guardProf, opponent, recordBossAttackObserved, recordPunch, reducedMotion, releasePunchHold, resetCombo, registerComboHit, setPausedState, skills, spawnBurst, spawnCallout, startPunchHold, style, triggerGroundPoundHit]);
+  }, [answerPunch, boxer, cancelCharge, circuit, completeCeremony, defense, endIntro, heroRecord, roundCfg.maxRounds, diff, difficultyTier, dispatchAction, drainBossStamina, enterGroundAndPound, enterUltraKo, escapeFromGroundAndPound, finishBout, flushScoutLog, gear, getActionChargeSpeed, guardProf, opponent, recordBossAttackObserved, recordPunch, reducedMotion, releasePunchHold, resetCombo, registerComboHit, setPausedState, skills, spawnBurst, spawnCallout, startPunchHold, style, triggerGroundPoundHit]);
 
   const handlePointerDown = (ev: React.PointerEvent<HTMLDivElement>) => {
     const rect = ev.currentTarget.getBoundingClientRect();
@@ -4877,255 +5274,52 @@ e.bossActiveTell = null;
   const bossPct = Math.max(0, Math.min(100, (hud.bossHp / Math.max(1, hud.bossMaxHp)) * 100));
   const bossStaPct = Math.max(0, Math.min(100, (hud.bossStamina / Math.max(1, hud.bossMaxStamina)) * 100));
   const nextKey = hud.comboNextHint?.moveKey ?? null;
+  // The ring walk and the ceremony take the whole screen.
+  const cinematic = Boolean(hud.introActive || hud.ceremonyActive);
+  const pet = favouritePunch(engineRef.current.bossBrain);
+  const petName = pet ? {HL: 'jab', HR: 'cross', BL: 'left hook', BR: 'right hook', STAR: 'uppercut'}[pet] : null;
+  const calm = hud.bossStateLabel.endsWith('GUARD') || hud.bossStateLabel.startsWith('GUARD') || hud.bossStateLabel === 'SLIP!';
+  const readTip =
+    (hud.bossRead ?? 0) > 0.6 && calm && !hud.heroFatigued
+      ? {
+          mood: 'warn' as const,
+          text: petName
+            ? `He's sitting on your ${petName}. Change hands, or go to the other level.`
+            : `He knows your rhythm. Change the order, or make him miss first.`,
+        }
+      : null;
 
   return (
     <div className="flex h-dvh w-full flex-col overflow-hidden bg-[#10131A] text-white select-none">
-      {/* Compact Arcade Top HUD */}
-      <header className="pt-safe shrink-0 border-b-2 border-white/15 bg-[#0C0E14] px-3 py-2 sm:px-5">
-        <div className="mx-auto flex max-w-6xl items-center gap-2 sm:gap-4">
-          {/* Hero HP & Stamina Meter */}
-          <div className="min-w-0 flex-1">
-            <div className="flex items-baseline justify-between gap-2 text-[11px] font-bold">
-              <span className="truncate text-white">{boxer.name}</span>
-              <span className="font-mono-num text-[#F59E0B]">
-                {hud.heroHp}/{hud.heroMaxHp}
-              </span>
-            </div>
-            <div className="mt-1 h-2.5 w-full overflow-hidden border border-white/30 bg-[#1F2430]">
-              <div
-                className={`h-full transition-all duration-100 ${
-                  hud.heroFatigued ? 'bg-[#64748B]' : heroPct < 30 ? 'bg-[#DC2626]' : 'bg-[#22C55E]'
-                }`}
-                style={{width: `${heroPct}%`}}
-              />
-            </div>
-            {/* Dedicated Stamina Meter */}
-            <div className="mt-1 flex items-center gap-2">
-              <div className="h-2 flex-1 overflow-hidden border border-white/25 bg-[#1A202C]">
-                <div
-                  className={`h-full transition-all duration-100 ${
-                    hud.heroFatigued
-                      ? 'animate-pulse bg-[#EF4444]'
-                      : staPct < 40
-                        ? 'bg-[#F59E0B]'
-                        : 'bg-[#38BDF8]'
-                  }`}
-                  style={{width: `${staPct}%`}}
-                />
-              </div>
-              <span
-                className={`shrink-0 font-mono-num text-[9px] font-bold ${
-                  hud.heroFatigued ? 'text-[#FCA5A5]' : 'text-[#38BDF8]'
-                }`}
-              >
-                {hud.heroFatigued ? 'GASSED' : `${hud.heroStamina}/${hud.heroMaxStamina}`}
-              </span>
-              <span className="flex shrink-0 items-center gap-0.5 font-mono-num text-[#F59E0B]" aria-label={`${hud.heroStars} star charges`}>
-                {[0, 1, 2].map((i) => (
-                  <Sparkles
-                    key={i}
-                    className={`h-2.5 w-2.5 ${i < hud.heroStars ? 'fill-[#F59E0B] text-[#F59E0B]' : 'text-white/25'}`}
-                  />
-                ))}
-              </span>
-            </div>
-          </div>
-
-          {/* Round Clock, Round Pips, Foul Warnings & Live Judge Score */}
-          <div className="flex shrink-0 flex-col items-center border-x border-white/15 px-3 text-center">
-            <span
-              className={`text-[10px] font-black tracking-wide ${
-                hud.roundBreakActive ? 'animate-pulse text-[#38BDF8]' : 'text-[#F59E0B]'
-              }`}
-            >
-              {hud.roundBreakActive
-                ? `CORNER · NEXT R${hud.round}`
-                : `ROUND ${hud.round}/${hud.maxRounds ?? roundCfg.maxRounds}`}
-            </span>
-            <span
-              className={`font-mono-num text-xl font-bold leading-none sm:text-2xl ${
-                hud.roundBreakActive
-                  ? 'text-[#38BDF8]'
-                  : hud.roundTimeLeft <= 5
-                    ? 'animate-pulse text-[#EF4444]'
-                    : 'text-white'
-              }`}
-            >
-              {hud.roundBreakActive
-                ? `0:0${Math.max(1, hud.roundBreakTimeLeft ?? 1)}`
-                : formatTimer(hud.roundTimeLeft)}
-            </span>
-            <div className="mt-1 flex items-center gap-1" aria-label="Round history">
-              {Array.from({length: hud.maxRounds ?? roundCfg.maxRounds}).map((_, idx) => {
-                const winner = hud.roundWinners?.[idx];
-                const isCurrent = idx === hud.round - 1;
-                return (
-                  <span
-                    key={idx}
-                    title={`Round ${idx + 1}${winner ? ` (${winner})` : isCurrent ? ' (current)' : ''}`}
-                    className={`h-2 w-2.5 border ${
-                      winner === 'hero'
-                        ? 'border-[#86EFAC] bg-[#22C55E]'
-                        : winner === 'boss'
-                          ? 'border-[#FCA5A5] bg-[#DC2626]'
-                          : winner === 'even'
-                            ? 'border-[#FDE047] bg-[#F59E0B]'
-                            : isCurrent
-                              ? 'scale-110 border-white bg-white'
-                              : 'border-white/25 bg-white/15'
-                    }`}
-                  />
-                );
-              })}
-            </div>
-            <div className="mt-0.5 flex items-center gap-1.5 font-mono-num text-[9px] font-bold text-white/80">
-              <span>J {hud.judgeHeroScore ?? 10}–{hud.judgeBossScore ?? 10}</span>
-              {(hud.heroFouls ?? 0) > 0 && (
-                <span className="text-[#EF4444]">
-                  {'!'.repeat(Math.min(3, hud.heroFouls ?? 0))} {hud.heroFouls}/3F
-                </span>
-              )}
-            </div>
-          </div>
-
-          {/* Boss HP, Stamina & State */}
-          <div className="min-w-0 flex-1">
-            <div className="flex items-baseline justify-between gap-2 text-[11px] font-bold">
-              <span
-                className={`font-mono-num ${
-                  hud.bossHp >= 1 && hud.bossHp <= 3
-                    ? 'animate-pulse text-[#FDE047]'
-                    : 'text-[#DC2626]'
-                }`}
-              >
-                {hud.bossHp}/{hud.bossMaxHp}
-                {hud.bossHp >= 1 && hud.bossHp <= 3 ? ' ULTRA' : ''}
-              </span>
-              <span className="truncate text-white">
-                {opponent.name}
-                <span
-                  className="ml-1.5 hidden text-[9px] font-bold uppercase sm:inline"
-                  style={{color: hud.bossEnraged ? '#EF4444' : style.accentColor}}
-                >
-                  {hud.bossEnraged ? 'RAGE!' : style.shortTag}
-                </span>
-              </span>
-            </div>
-            <div
-              className={`mt-1 h-2.5 w-full overflow-hidden border bg-[#1F2430] ${
-                hud.bossHp >= 1 && hud.bossHp <= 3
-                  ? 'border-[#FDE047] ring-1 ring-[#A855F7]/70'
-                  : 'border-white/30'
-              }`}
-            >
-              <div
-                className={`ml-auto h-full transition-all duration-100 ${
-                  hud.bossHp >= 1 && hud.bossHp <= 3
-                    ? 'animate-pulse bg-gradient-to-r from-[#7C3AED] via-[#C026D3] to-[#FDE047]'
-                    : bossPct <= 25
-                      ? 'animate-pulse bg-[#F59E0B]'
-                      : 'bg-[#DC2626]'
-                }`}
-                style={{width: `${bossPct}%`}}
-              />
-            </div>
-            {/* Opponent Visible Stamina Meter (drained by body shots!) */}
-            <div className="mt-1 flex items-center gap-2">
-              <span className="shrink-0 font-mono-num text-[9px] text-white/70">KD {hud.bossKnockdowns}/3</span>
-              <span
-                className={`shrink-0 font-mono-num text-[9px] font-bold ${
-                  hud.bossFatigued
-                    ? 'text-[#FCA5A5]'
-                    : hud.bossStateLabel === 'STUNNED' || hud.bossStateLabel === 'OPEN!'
-                      ? 'text-[#F59E0B]'
-                      : hud.bossStateLabel === 'INCOMING' || hud.bossStateLabel === 'COMBO!' || hud.bossStateLabel === 'DIRTY!'
-                        ? 'text-[#EF4444]'
-                        : hud.bossStateLabel === 'TIGHT SHELL' || hud.bossStateLabel === 'SHELL!'
-                          ? 'text-[#FDE047]'
-                          : hud.bossStateLabel === 'HIGH GUARD' || hud.bossStateLabel === 'LOW GUARD'
-                            ? 'text-[#38BDF8]'
-                            : 'text-[#C4B5FD]'
-                }`}
-              >
-                {hud.bossFatigued ? 'GASSED' : hud.bossStateLabel}
-              </span>
-              <div className="h-2 flex-1 overflow-hidden border border-white/25 bg-[#1A202C]">
-                <div
-                  className={`ml-auto h-full transition-all duration-100 ${
-                    hud.bossFatigued
-                      ? 'animate-pulse bg-[#EF4444]'
-                      : bossStaPct < 40
-                        ? 'bg-[#F59E0B]'
-                        : 'bg-[#A855F7]'
-                  }`}
-                  style={{width: `${bossStaPct}%`}}
-                />
-              </div>
-            </div>
-          </div>
-
-          {/* Scout Log, Combos, Mute & Pause */}
-          <div className="flex shrink-0 items-center gap-1.5">
-            <button
-              type="button"
-              onClick={openScoutNotebook}
-              aria-label="Open strategy & scout notebook"
-              title="Strategy & Fight Tape Notebook (Tab)"
-              className={`touch-btn flex h-9 items-center gap-1 border px-2 text-xs font-bold transition-colors ${
-                showComboSheet && sheetTab === 'scout'
-                  ? 'border-[#F59E0B] bg-[#F59E0B] text-[#10131A]'
-                  : 'border-[#F59E0B]/60 bg-[#1C212D] text-[#FDE047] hover:bg-[#2A3142]'
-              }`}
-            >
-              <ClipboardList className="h-4 w-4 shrink-0" />
-              <span className="hidden sm:inline">Scout</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                if (showComboSheet && sheetTab === 'combos') {
-                  toggleComboSheet();
-                } else {
-                  flushScoutLog();
-                  setSheetTab('combos');
-                  setShowComboSheet(true);
-                  setPausedState(true);
-                }
-              }}
-              aria-label="Show combo list"
-              className={`touch-btn flex h-9 w-9 items-center justify-center border text-white transition-colors ${
-                showComboSheet && sheetTab === 'combos'
-                  ? 'border-[#F59E0B] bg-[#F59E0B] text-[#10131A]'
-                  : 'border-white/25 bg-[#1C212D] hover:bg-[#2A3142]'
-              }`}
-            >
-              <ListChecks className="h-4 w-4" />
-            </button>
-            <button
-              type="button"
-              onClick={onToggleMute}
-              aria-label={muted ? 'Unmute audio' : 'Mute audio'}
-              className="touch-btn flex h-9 w-9 items-center justify-center border border-white/25 bg-[#1C212D] text-white hover:bg-[#2A3142]"
-            >
-              {muted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
-            </button>
-            <button
-              type="button"
-              onClick={togglePause}
-              aria-label={paused ? 'Resume fight' : 'Pause fight'}
-              className="touch-btn flex h-9 w-9 items-center justify-center border border-white/25 bg-[#1C212D] text-white hover:bg-[#2A3142]"
-            >
-              {paused ? <Play className="h-4 w-4" /> : <Pause className="h-4 w-4" />}
-            </button>
-          </div>
-        </div>
-      </header>
+      {!cinematic && (
+        <FightHud
+          hud={hud}
+          boxer={boxer}
+          opponent={opponent}
+          maxRounds={roundCfg.maxRounds}
+          paused={paused}
+          muted={muted}
+          onScout={openScoutNotebook}
+          onCombos={() => {
+            if (showComboSheet && sheetTab === 'combos') {
+              toggleComboSheet();
+            } else {
+              flushScoutLog();
+              setSheetTab('combos');
+              setShowComboSheet(true);
+              setPausedState(true);
+            }
+          }}
+          onToggleMute={onToggleMute}
+          onTogglePause={togglePause}
+        />
+      )}
 
       {/* Live Corner Coach Strip (hidden during Corner Stool Break & Ceremony) */}
-      {!hud.roundBreakActive && !hud.ceremonyActive && (
+      {!hud.roundBreakActive && !cinematic && (
         <CoachCard
           compact
-          {...getLiveFightCoachTip({
+          {...(readTip ?? getLiveFightCoachTip({
             heroHpPct: heroPct,
             heroStaminaPct: staPct,
             heroFatigued: hud.heroFatigued,
@@ -5149,7 +5343,7 @@ e.bossActiveTell = null;
             replayActive: hud.replayActive,
             knockdownTarget: hud.knockdownTarget,
             heroDrySlipStreak: hud.heroDrySlipStreak,
-          })}
+          }))}
         />
       )}
 
@@ -5183,7 +5377,7 @@ e.bossActiveTell = null;
         )}
 
         {/* Ultra-compact inline combo strip (keeps ring clear!) */}
-        {hud.comboCount > 0 && !hud.replayActive && !hud.ceremonyActive && (
+        {hud.comboCount > 0 && !hud.replayActive && !cinematic && (
           <div className="pointer-events-none absolute left-2.5 top-2 sm:left-4 sm:top-2.5">
             <div className="flex items-center gap-2 bg-[#0C0E14]/75 px-2.5 py-1 text-[11px] font-bold text-white backdrop-blur-[2px]">
               <span className="font-mono-num text-[#F59E0B]">{hud.comboCount} HIT</span>
@@ -5213,9 +5407,9 @@ e.bossActiveTell = null;
         )}
 
         {/* Transient Round Banner */}
-        {hud.roundBanner && !paused && !hud.roundBreakActive && !hud.ceremonyActive && (
+        {hud.roundBanner && !paused && !hud.roundBreakActive && !cinematic && (
           <div className="pointer-events-none absolute inset-x-0 top-6 flex justify-center px-4">
-            <div className="border-2 border-[#10131A] bg-[#F59E0B] px-5 py-1.5 font-display text-3xl font-black tracking-tight text-[#10131A] manga-shadow-sm">
+            <div className="-rotate-2 bg-cream px-5 py-1.5 text-center font-display text-[28px] font-black leading-none text-ink shadow-[5px_5px_0_#D7263D]">
               {hud.roundBanner}
             </div>
           </div>
@@ -5232,10 +5426,10 @@ e.bossActiveTell = null;
                 ev.stopPropagation();
                 openScoutNotebook();
               }}
-              className="touch-btn inline-flex min-h-[38px] items-center gap-1.5 border-2 border-[#FDE047] bg-[#10131A]/95 px-3 py-1 text-xs font-black tracking-wide text-[#FDE047] manga-shadow-sm hover:bg-[#1F2430]"
+              className="touch-btn inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-panel2 px-3 text-sm font-bold text-cream"
             >
               <ClipboardList className="h-3.5 w-3.5" aria-hidden="true" />
-              Record Strategy
+              Notes
             </button>
             <button
               type="button"
@@ -5249,34 +5443,39 @@ e.bossActiveTell = null;
                   e.roundBreakTimer = 0.02;
                 }
               }}
-              className="touch-btn min-h-[38px] border-2 border-[#10131A] bg-[#F59E0B] px-3.5 py-1 text-xs font-black tracking-wide text-[#10131A] manga-shadow-sm hover:bg-[#FBBF24]"
+              className="touch-btn min-h-[40px] rounded-lg bg-brass px-3.5 text-sm font-bold text-ink"
             >
-              SKIP TO R{hud.round} →
+              Start round {hud.round}
             </button>
           </div>
         )}
 
-        {/* Decision / Winning Ceremony Skip Button */}
-        {hud.ceremonyActive && !paused && (
-          <div className="absolute right-3 top-3 z-20 flex items-center gap-2 sm:right-4 sm:top-4">
-            {hud.ceremonyIsDecision && (hud.ceremonyTimeLeft ?? 0) > 0 && (
-              <span className="border-2 border-white/25 bg-[#0A0D14]/85 px-2.5 py-1 font-mono-num text-xs font-black text-[#FDE047]">
-                {hud.ceremonyTimeLeft}s
-              </span>
-            )}
-            <button
-              type="button"
-              onPointerDown={(ev) => ev.stopPropagation()}
-              onPointerUp={(ev) => ev.stopPropagation()}
-              onClick={(ev) => {
-                ev.stopPropagation();
-                completeCeremony();
-              }}
-              className="touch-btn min-h-[38px] border-2 border-[#FDE047] bg-[#0A0D14]/90 px-3.5 py-1 text-xs font-black tracking-wide text-[#FDE047] hover:bg-[#F59E0B] hover:text-[#10131A]"
-            >
-              SKIP →
-            </button>
-          </div>
+        {/* Tap anywhere to move on from the ring walk or the ceremony */}
+        {cinematic && !paused && (
+          <button
+            type="button"
+            onPointerDown={(ev) => ev.stopPropagation()}
+            onPointerUp={(ev) => ev.stopPropagation()}
+            onClick={(ev) => {
+              ev.stopPropagation();
+              const e = engineRef.current;
+              if (e.introActive) {
+                const next = Math.ceil((e.introTime + 0.01) / WALK_SEC) * WALK_SEC;
+                if (next <= WALK_SEC * 2 + 0.01) e.introTime = next;
+                else endIntro();
+              } else if (e.ceremonyActive) {
+                if (e.ceremonyIsDecision && e.ceremonyDuration - e.ceremonyTimer < JUDGES_SEC) {
+                  e.ceremonyTimer = e.ceremonyDuration - JUDGES_SEC;
+                } else {
+                  completeCeremony();
+                }
+              }
+            }}
+            aria-label="Skip ahead"
+            className="absolute inset-0 z-20 flex cursor-pointer items-start justify-end p-3 pt-safe"
+          >
+            <span className="mt-1 rounded-lg bg-night/75 px-3 py-1.5 text-xs font-bold text-cream">Tap to skip</span>
+          </button>
         )}
 
         {/* Get Up Tap Progress Bar */}
@@ -5296,8 +5495,12 @@ e.bossActiveTell = null;
           </div>
         )}
 
-        {/* Subtle desktop key hint */}
-        <p className="pointer-events-none absolute bottom-2 right-3 hidden text-[11px] font-medium text-white/60 lg:block">
+        {/* Desktop key hint */}
+        <p
+          className={`pointer-events-none absolute bottom-2 right-3 hidden text-[11px] font-medium text-white/60 ${
+            cinematic || hud.roundBreakActive ? '' : 'lg:block'
+          }`}
+        >
           Hold any punch to Charge · A/D/S Slip/Duck · W/Shift Guard · U/I or Q/E Head · J/K or Z/X Body · Space Star · Tab Controls
         </p>
 
@@ -5553,7 +5756,7 @@ e.bossActiveTell = null;
       </div>
 
       {/* Ergonomic Android Thumb-Zone Control Deck */}
-      <div className="pb-safe shrink-0 border-t-2 border-white/15 bg-[#0C0E14] px-3 pt-2.5 sm:px-5">
+      <div className={`deck pb-safe shrink-0 px-3 pt-3 sm:px-5 ${cinematic ? 'hidden' : ''}`}>
         <div className="mx-auto grid max-w-5xl grid-cols-2 items-end gap-3 sm:gap-6">
           {/* Left Thumb: Dodge / Duck / Guard */}
           <div className="grid grid-cols-3 gap-2">
@@ -5561,7 +5764,7 @@ e.bossActiveTell = null;
               type="button"
               onPointerDown={() => dispatchAction('DODGE_L')}
               aria-label="Dodge Left"
-              className="touch-btn flex min-h-[54px] flex-col items-center justify-center gap-0.5 border-2 border-white/25 bg-[#1B2130] text-xs font-bold text-white active:scale-95 active:bg-[#F59E0B] active:text-[#10131A]"
+              className="touch-btn pad flex min-h-[58px] flex-col items-center justify-center gap-0.5 text-xs font-bold"
             >
               <ArrowLeft className="h-5 w-5" />
               <span className="text-[10px]">
@@ -5572,7 +5775,7 @@ e.bossActiveTell = null;
               type="button"
               onPointerDown={() => dispatchAction('DUCK')}
               aria-label="Duck"
-              className="touch-btn flex min-h-[54px] flex-col items-center justify-center gap-0.5 border-2 border-white/25 bg-[#1B2130] text-xs font-bold text-white active:scale-95 active:bg-[#F59E0B] active:text-[#10131A]"
+              className="touch-btn pad flex min-h-[58px] flex-col items-center justify-center gap-0.5 text-xs font-bold"
             >
               <ArrowDown className="h-5 w-5" />
               <span className="text-[10px]">
@@ -5583,7 +5786,7 @@ e.bossActiveTell = null;
               type="button"
               onPointerDown={() => dispatchAction('DODGE_R')}
               aria-label="Dodge Right"
-              className="touch-btn flex min-h-[54px] flex-col items-center justify-center gap-0.5 border-2 border-white/25 bg-[#1B2130] text-xs font-bold text-white active:scale-95 active:bg-[#F59E0B] active:text-[#10131A]"
+              className="touch-btn pad flex min-h-[58px] flex-col items-center justify-center gap-0.5 text-xs font-bold"
             >
               <ArrowRight className="h-5 w-5" />
               <span className="text-[10px]">
@@ -5602,10 +5805,10 @@ e.bossActiveTell = null;
               }}
               onPointerUp={() => dispatchAction('GUARD_END')}
               onPointerCancel={() => dispatchAction('GUARD_END')}
-              className="touch-btn col-span-3 flex min-h-[46px] items-center justify-center gap-2 border-2 border-white/25 bg-[#161B26] text-xs font-bold text-white/90 active:bg-[#334155]"
+              className="touch-btn pad col-span-3 flex min-h-[50px] items-center justify-center gap-2 text-[13px] font-bold"
             >
               <Shield className="h-4 w-4" aria-hidden="true" />
-              <span>Hold Guard · Tap Parry</span>
+              <span>Guard, or tap to parry</span>
               <span className="hidden font-mono-num text-[10px] text-white/50 lg:inline">(W / Shift)</span>
             </button>
           </div>
@@ -5638,19 +5841,15 @@ e.bossActiveTell = null;
                   onPointerUp={() => releasePunchHold(btn.action)}
                   onPointerCancel={() => cancelCharge(engineRef.current)}
                   className={`touch-btn relative flex ${
-                    btn.isHead ? 'min-h-[50px]' : 'min-h-[48px]'
-                  } flex-col items-center justify-center overflow-hidden border-2 px-2 text-white transition-transform ${
+                    btn.isHead ? 'pad pad-head min-h-[54px]' : 'pad pad-body min-h-[50px]'
+                  } flex-col items-center justify-center overflow-hidden px-2 ${
                     isCharging
                       ? isMaxTier
-                        ? 'scale-[0.97] border-[#FDE047] bg-[#7F1D1D] ring-2 ring-[#FDE047]'
-                        : 'scale-[0.97] border-[#F59E0B] bg-[#991B1B] ring-2 ring-[#F59E0B]'
+                        ? 'scale-[0.97] ring-2 ring-[#FDE047]'
+                        : 'scale-[0.97] ring-2 ring-brass'
                       : nextKey === btn.moveKey
-                        ? btn.isHead
-                          ? 'border-[#F59E0B] bg-[#DC2626] ring-2 ring-[#F59E0B]/70'
-                          : 'border-[#F59E0B] bg-[#3B1D28] ring-2 ring-[#F59E0B]/70'
-                        : btn.isHead
-                          ? 'border-[#10131A] bg-[#DC2626]'
-                          : 'border-white/25 bg-[#2A1D24]'
+                        ? 'pad-next'
+                        : ''
                   }`}
                 >
                   {/* Live Hold-to-Charge fill gauge inside button */}
@@ -5664,7 +5863,7 @@ e.bossActiveTell = null;
                       style={{height: `${Math.round(cRatio * 100)}%`}}
                     />
                   )}
-                  <span className="relative z-10 flex items-center gap-1.5 text-xs font-black leading-none">
+                  <span className="relative z-10 flex items-center gap-1.5 font-display text-[19px] font-extrabold leading-none">
                     <span>
                       {isCharging && cRatio >= 0.08
                         ? isMaxTier
@@ -5674,12 +5873,12 @@ e.bossActiveTell = null;
                           : 'CHARGING'
                         : btn.name}
                     </span>
-                    <span className="hidden font-mono-num text-[9px] font-semibold text-white/65 lg:inline">
+                    <span className="hidden font-sans text-[11px] font-semibold text-white/75 lg:inline">
                       {btn.keys}
                     </span>
                   </span>
                   <span className="relative z-10 mt-0.5 text-[9px] font-medium text-white/80">
-                    {isCharging && cRatio >= 0.08 ? 'Release · -STA' : `${btn.sub} · Hold`}
+                    {isCharging && cRatio >= 0.08 ? 'Release to throw' : btn.isHead ? 'Head' : 'Body'}
                   </span>
                 </button>
               );
@@ -5705,7 +5904,7 @@ e.bossActiveTell = null;
                   onPointerUp={() => releasePunchHold('STAR_UPPER')}
                   onPointerCancel={() => cancelCharge(engineRef.current)}
                   disabled={!canStar}
-                  className={`touch-btn relative col-span-2 flex min-h-[46px] items-center justify-center gap-2 overflow-hidden border-2 px-3 text-xs font-black transition-all ${
+                  className={`touch-btn relative col-span-2 flex min-h-[50px] items-center justify-center gap-2 overflow-hidden rounded-xl px-2 font-display text-[17px] font-extrabold leading-none ${
                     isStarCharging
                       ? isStarMax
                         ? 'scale-[0.98] border-[#FDE047] bg-[#581C87] text-[#FDE047] ring-2 ring-[#FDE047]'
@@ -5716,9 +5915,9 @@ e.bossActiveTell = null;
                           ? 'animate-star-pulse border-[#FDE047] bg-[#DC2626] text-[#FDE047] ring-2 ring-[#DC2626]'
                           : hud.heroStars > 0
                             ? hud.koUpperReady || nextKey === 'STAR'
-                              ? 'animate-star-pulse border-white bg-[#F59E0B] text-[#10131A] ring-2 ring-[#F59E0B]'
-                              : 'animate-star-pulse border-[#10131A] bg-[#F59E0B] text-[#10131A]'
-                            : 'border-[#10131A] bg-[#181C26] text-white/35'
+                              ? 'btn-brass animate-star-pulse ring-2 ring-white'
+                              : 'btn-brass'
+                            : 'bg-[#151D34] text-white/45'
                   }`}
                 >
                   {isStarCharging && starCRatio > 0.01 && (
@@ -5742,16 +5941,16 @@ e.bossActiveTell = null;
                       : hud.groundPoundActive
                         ? 'POWER SLAM!'
                         : hud.ultraKoReady
-                          ? `ULTRA K.O.!! SUPER PUNCH (${hud.heroStars})`
+                          ? 'ULTRA K.O.!'
                           : hud.finishHimActive
-                            ? 'FINISH HIM! (BRUTAL K.O.)'
+                            ? 'FINISH HIM!'
                             : hud.heroStars > 0
                               ? hud.koUpperReady
-                                ? `KO Uppercut · Hold (${hud.heroStars})`
-                                : `Star Uppercut · Hold (${hud.heroStars})`
-                              : 'Star Uppercut (0/3)'}
+                                ? 'Knockout uppercut'
+                                : 'Star uppercut'
+                              : 'Uppercut needs a star'}
                   </span>
-                  <span className="relative z-10 hidden font-mono-num text-[10px] opacity-65 lg:inline">
+                  <span className="relative z-10 hidden font-sans text-[11px] opacity-75 lg:inline">
                     (Space)
                   </span>
                 </button>

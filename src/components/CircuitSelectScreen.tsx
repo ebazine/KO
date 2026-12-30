@@ -48,139 +48,92 @@ export function CircuitSelectScreen({
   const worldComplete = progress.journeyCompleted || (progress.records['wld-dmitri-kuznetsov']?.wins ?? 0) > 0;
 
   return (
-    <div className="mx-auto w-full max-w-7xl px-4 pb-16 pt-6 sm:px-6 lg:px-8">
-      <div className="flex flex-wrap items-end justify-between gap-4 border-b-2 border-[#10131A] pb-4">
-        <div>
-          <h1 className="font-display text-5xl font-black tracking-tight text-[#10131A]">
-            Boxing Journey
-          </h1>
-          <p className="mt-1 text-sm text-[#525866]">
-            {worldComplete
-              ? 'Undisputed Champion! All seven stages conquered—rematch anyone for higher XP and S grades.'
-              : `Stage ${stage.stageNumber} of 7 · Win ${WINS_PER_STAGE_TO_UNLOCK} bouts per stage to unlock the next tier.`}
-          </p>
-        </div>
-        {worldComplete && (
-          <div className="inline-flex items-center gap-2 border-2 border-[#10131A] bg-[#F59E0B] px-4 py-2 text-xs font-bold text-[#10131A]">
-            <Trophy className="h-4 w-4" aria-hidden="true" />
-            Passed All Stages
-          </div>
+    <div className="mx-auto w-full max-w-6xl pb-12 md:px-6 md:pt-5">
+      <section className="relative overflow-hidden md:rounded-xl">
+        {!bannerError ? (
+          <img
+            src={stage.bannerUrl}
+            alt=""
+            referrerPolicy="no-referrer"
+            onError={() => setBannerError(true)}
+            className={`h-[250px] w-full object-cover object-[50%_40%] md:h-[320px] ${unlocked ? '' : 'opacity-50 grayscale'}`}
+          />
+        ) : (
+          <div className="h-[250px] bg-panel2" />
         )}
-      </div>
-
-      {/* 7-Stage Stepper Tabs */}
-      <div
-        role="tablist"
-        aria-label="Journey stages"
-        className="mt-5 flex gap-1.5 overflow-x-auto pb-1"
-      >
-        {CIRCUITS.map((s) => {
-          const active = s.id === selectedCircuit;
-          const sUnlocked = isStageUnlocked(s.id, progress, getOpponentIdsForStage);
-          const sIds = getOpponentIdsForStage(s.id);
-          const sWins = countWinsInStage(s.id, progress, sIds);
-          return (
-            <button
-              key={s.id}
-              role="tab"
-              type="button"
-              aria-selected={active}
-              onClick={() => {
-                setBannerError(false);
-                onChangeCircuit(s.id);
-              }}
-              className={`touch-btn flex min-h-[46px] shrink-0 items-center gap-2 whitespace-nowrap border-2 border-[#10131A] px-3.5 py-2 text-xs font-bold transition-colors ${
-                active
-                  ? 'bg-[#10131A] text-white'
-                  : sUnlocked
-                    ? 'bg-white text-[#10131A] hover:bg-[#F4F1EA]'
-                    : 'bg-[#E7E2D7] text-[#525866]'
-              }`}
-            >
-              <span className="font-mono-num">{s.stageNumber}.</span>
-              <span>{s.shortName}</span>
-              <span className={`font-mono-num text-[11px] ${active ? 'text-[#F59E0B]' : 'text-[#525866]'}`}>
-                {sUnlocked ? `${sWins}/${sIds.length}` : ''}
-              </span>
-              {!sUnlocked && <Lock className="h-3.5 w-3.5" aria-hidden="true" />}
-            </button>
-          );
-        })}
-      </div>
-
-      {/* Ring Difficulty Selector (Easy -> Impossible) */}
-      <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-2 border-[#10131A] bg-white p-3 manga-shadow-sm">
-        <div className="min-w-0">
-          <p className="text-xs font-bold text-[#10131A]">
-            Ring Difficulty:{' '}
-            <span style={{color: activeDiff.accentColor}}>{activeDiff.label}</span>
-            <span className="ml-2 font-mono-num text-[#525866]">({activeDiff.scoreMul.toFixed(1)}× XP)</span>
+        <div className="absolute inset-0 bg-gradient-to-t from-night via-night/45 to-night/10" />
+        <div className="absolute inset-x-0 bottom-0 px-4 pb-4 md:px-7">
+          <h1 className="print-red text-[clamp(3.4rem,17vw,6.4rem)] font-black leading-[0.84]">{stage.name.toUpperCase()}</h1>
+          <p className="mt-2 max-w-[58ch] text-sm leading-relaxed text-cream/90">{stage.description}</p>
+          <p className="mt-1.5 text-sm font-semibold text-brass">
+            {worldComplete
+              ? 'You hold the world title. Every rematch pays.'
+              : !unlocked
+                ? `Win ${WINS_PER_STAGE_TO_UNLOCK} bouts in ${prevStage?.name ?? 'the venue before'} to get in.`
+                : stage.id === 'world'
+                  ? `${stageWins} of ${stageFighters.length} beaten. Dmitri Kuznetsov holds the belt.`
+                  : stageWins >= WINS_PER_STAGE_TO_UNLOCK
+                    ? `${stageWins} of ${stageFighters.length} beaten. The next venue is open.`
+                    : `${stageWins} of ${stageFighters.length} beaten. ${WINS_PER_STAGE_TO_UNLOCK - stageWins} more to move up.`}
           </p>
-          <p className="text-xs text-[#525866]">{activeDiff.description}</p>
         </div>
-        <div className="flex flex-wrap items-center gap-1.5">
-          {DIFFICULTY_TIERS.map((tier) => {
-            const selected = tier.id === difficultyTier;
+        {worldComplete && <Trophy className="absolute right-4 top-4 h-9 w-9 text-brass" aria-label="World champion" />}
+      </section>
+
+      <div className="px-4 md:px-0">
+        <div role="tablist" aria-label="Venues" className="no-scrollbar -mx-4 mt-4 flex gap-2 overflow-x-auto px-4 pb-1 md:mx-0 md:px-0">
+          {CIRCUITS.map((s) => {
+            const active = s.id === selectedCircuit;
+            const open = isStageUnlocked(s.id, progress, getOpponentIdsForStage);
             return (
               <button
-                key={tier.id}
+                key={s.id}
+                role="tab"
                 type="button"
-                onClick={() => onChangeDifficulty(tier.id)}
-                className={`touch-btn min-h-[38px] whitespace-nowrap border-2 px-3 text-xs font-bold transition-colors ${
-                  selected
-                    ? 'border-[#10131A] text-white'
-                    : 'border-[#10131A]/25 bg-[#F4F1EA] text-[#232836] hover:border-[#10131A]'
+                aria-selected={active}
+                onClick={() => {
+                  setBannerError(false);
+                  onChangeCircuit(s.id);
+                }}
+                className={`touch-btn flex min-h-[46px] shrink-0 items-center gap-2 whitespace-nowrap rounded-lg px-4 font-display text-lg font-extrabold ${
+                  active ? 'bg-cream text-ink' : open ? 'bg-panel2 text-cream hover:bg-panel3' : 'bg-panel text-mist'
                 }`}
-                style={selected ? {backgroundColor: tier.accentColor} : undefined}
               >
-                {tier.shortLabel}
+                {s.shortName}
+                {!open && <Lock className="h-3.5 w-3.5" aria-label="Locked" />}
               </button>
             );
           })}
         </div>
-      </div>
 
-      {/* Stage Banner */}
-      <div className="mt-5 grid overflow-hidden border-2 border-[#10131A] bg-[#14171F] manga-shadow md:grid-cols-12">
-        <div className="flex flex-col justify-center p-6 text-white md:col-span-5">
-          <p className="text-xs font-semibold text-[#F59E0B]">
-            {stage.tierLabel} · {stage.scopeLabel}
+        <div className="mt-3 rounded-xl bg-panel p-3 manga-shadow-sm md:flex md:items-center md:gap-5">
+          <div className="grid grid-cols-5 gap-1.5 md:w-[460px] md:shrink-0" role="radiogroup" aria-label="Difficulty">
+            {DIFFICULTY_TIERS.map((tier) => {
+              const selected = tier.id === difficultyTier;
+              return (
+                <button
+                  key={tier.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={selected}
+                  onClick={() => onChangeDifficulty(tier.id)}
+                  className={`touch-btn min-h-[44px] rounded-lg px-1 text-xs font-bold leading-tight ${
+                    selected ? 'bg-cream text-ink' : 'bg-panel2 text-mist hover:text-cream'
+                  }`}
+                >
+                  {tier.shortLabel}
+                </button>
+              );
+            })}
+          </div>
+          <p className="mt-2 text-sm text-mist md:mt-0">
+            {activeDiff.description} Pays {activeDiff.scoreMul.toFixed(1)}× XP.
           </p>
-          <h2 className="mt-1 font-display text-4xl font-black tracking-tight sm:text-5xl">
-            {stage.name}
-          </h2>
-          <p className="mt-2 text-sm leading-relaxed text-white/80">{stage.description}</p>
-          <p className="mt-4 border-t border-white/15 pt-3 font-mono-num text-xs text-white/85">
-            {unlocked ? (
-              stage.id === 'world' ? (
-                <>Stage progress: {stageWins}/{stageFighters.length} wins · Defeat Dmitri Kuznetsov to pass all!</>
-              ) : (
-                <>Stage progress: {stageWins}/{stageFighters.length} wins · {Math.max(0, WINS_PER_STAGE_TO_UNLOCK - stageWins)} more to unlock next stage</>
-              )
-            ) : (
-              <>Locked · Beat {WINS_PER_STAGE_TO_UNLOCK} fighters in {prevStage?.name ?? 'the previous stage'} to unlock</>
-            )}
-          </p>
-        </div>
-        <div className="relative min-h-[180px] border-t-2 border-[#10131A] md:col-span-7 md:border-l-2 md:border-t-0">
-          {!bannerError ? (
-            <img
-              src={stage.bannerUrl}
-              alt={`${stage.name} arena view`}
-              referrerPolicy="no-referrer"
-              onError={() => setBannerError(true)}
-              className={`h-full w-full object-cover ${!unlocked ? 'grayscale opacity-70' : ''}`}
-            />
-          ) : (
-            <div className="flex h-full w-full items-center justify-center bg-[#1E2536] p-6 text-white/60">
-              {stage.subtitle}
-            </div>
-          )}
         </div>
       </div>
 
       {/* Stage Fighters Grid */}
-      <div className="mt-6 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+      <div className="mt-5 grid gap-4 px-4 sm:grid-cols-2 md:px-0 lg:grid-cols-3">
         {stageFighters.map((fighter) => {
           const rec = progress.records[fighter.id];
           const defeated = (rec?.wins ?? 0) > 0;
@@ -191,23 +144,23 @@ export function CircuitSelectScreen({
           return (
             <article
               key={fighter.id}
-              className={`flex flex-col overflow-hidden border-2 border-[#10131A] bg-white manga-shadow ${
+              className={`flex flex-col overflow-hidden border border-line bg-panel manga-shadow rounded-lg ${
                 isFinalBoss ? 'ring-2 ring-[#EAB308] ring-offset-2' : ''
               }`}
             >
-              <div className="relative aspect-[22/16] w-full overflow-hidden border-b-2 border-[#10131A] bg-[#14171F]">
+              <div className="relative aspect-[22/16] w-full overflow-hidden border-b border-line bg-[#0F1730]">
                 <BossPortrait opponent={fighter} />
                 <div className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-black/80 to-transparent" />
                 <div className="absolute bottom-2.5 left-3 right-3 flex items-center justify-between text-xs font-semibold text-white">
                   <span>
                     Bout {fighter.rank} · {fighter.countryCode}
                   </span>
-                  <span className="flex items-center gap-0.5 text-[#F59E0B]" aria-label={`Difficulty ${tierLabel}`}>
+                  <span className="flex items-center gap-0.5 text-brass" aria-label={`Difficulty ${tierLabel}`}>
                     {Array.from({length: 5}).map((_, i) => (
                       <Star
                         key={i}
                         className={`h-3.5 w-3.5 ${
-                          i < fighter.difficulty ? 'fill-[#F59E0B] text-[#F59E0B]' : 'text-white/30'
+                          i < fighter.difficulty ? 'fill-[#F59E0B] text-brass' : 'text-white/30'
                         }`}
                       />
                     ))}
@@ -218,28 +171,28 @@ export function CircuitSelectScreen({
               <div className="flex flex-1 flex-col justify-between p-4">
                 <div>
                   <div className="flex items-baseline justify-between gap-2">
-                    <h3 className="font-display text-3xl font-black leading-none text-[#10131A]">
+                    <h3 className="font-display text-3xl font-black leading-none text-cream">
                       {fighter.name}
                     </h3>
                     {defeated && (
-                      <span className="font-mono-num text-xs font-bold text-[#059669]">
+                      <span className="font-mono-num text-xs font-bold text-leaf">
                         Win ({rec?.bestGrade})
                       </span>
                     )}
                   </div>
-                  <p className="mt-1 text-xs font-semibold text-[#525866]">
+                  <p className="mt-1 text-xs font-semibold text-mist">
                     {fighter.title} · {fighter.city} ({fighter.country}) · {fighter.record}
                   </p>
-                  <p className="mt-2.5 text-sm leading-relaxed text-[#232836]">{fighter.tagline}</p>
-                  <p className="mt-2.5 border-t border-[#10131A]/12 pt-2.5 text-xs text-[#525866]">
+                  <p className="mt-2.5 text-sm leading-relaxed text-cream/85">{fighter.tagline}</p>
+                  <p className="mt-2.5 border-t border-line/60 pt-2.5 text-xs text-mist">
                     Style:{' '}
                     <strong style={{color: fightStyle.accentColor}}>{fightStyle.label}</strong>
-                    {' · '}Tell: <strong className="text-[#10131A]">{fightStyle.tellLabel}</strong>
-                    {' · '}Move: <strong className="text-[#10131A]">{fighter.signatureMove}</strong>
+                    {' · '}Tell: <strong className="text-cream">{fightStyle.tellLabel}</strong>
+                    {' · '}Move: <strong className="text-cream">{fighter.signatureMove}</strong>
                   </p>
                   {rec?.bestKoMs != null && (
-                    <p className="mt-1 font-mono-num text-xs text-[#525866]">
-                      Best Win: <strong className="text-[#10131A]">{formatKoTime(rec.bestKoMs)}</strong>
+                    <p className="mt-1 font-mono-num text-xs text-mist">
+                      Best Win: <strong className="text-cream">{formatKoTime(rec.bestKoMs)}</strong>
                     </p>
                   )}
                   {(() => {
@@ -251,18 +204,18 @@ export function CircuitSelectScreen({
                         scout.tacticalTags.length > 0);
                     if (!hasIntel) return null;
                     return (
-                      <p className="mt-1.5 border-t border-[#10131A]/10 pt-1.5 text-[11px] text-[#232836]">
-                        <span className="font-mono-num font-bold text-[#DC2626]">
+                      <p className="mt-1.5 border-t border-line/50 pt-1.5 text-[11px] text-cream/85">
+                        <span className="font-mono-num font-bold text-ember">
                           Tape {scout.observedMoves.length}/{fighter.patterns.length}
                         </span>
                         {scout.playerNote.trim() ? (
-                          <span className="text-[#525866]">
+                          <span className="text-mist">
                             {' · '}
                             &ldquo;{scout.playerNote.trim().slice(0, 72)}
                             {scout.playerNote.trim().length > 72 ? '…' : ''}&rdquo;
                           </span>
                         ) : scout.tacticalTags.length > 0 ? (
-                          <span className="text-[#525866]">
+                          <span className="text-mist">
                             {' · '}
                             {scout.tacticalTags.slice(0, 2).join(' · ')}
                           </span>
@@ -276,35 +229,32 @@ export function CircuitSelectScreen({
                   type="button"
                   disabled={!unlocked}
                   onClick={() => onSelectOpponent(fighter)}
-                  className={`touch-btn mt-4 inline-flex min-h-[44px] w-full items-center justify-center gap-2 border-2 border-[#10131A] px-4 py-2 text-sm font-bold transition-transform hover:-translate-y-0.5 active:translate-y-0 disabled:cursor-not-allowed disabled:opacity-45 disabled:hover:translate-y-0 ${
+                  className={`touch-btn mt-4 inline-flex min-h-[48px] w-full items-center justify-center gap-2 px-4 py-2 font-display text-xl font-extrabold transition-transform hover:-translate-y-0.5 active:translate-y-0 disabled:cursor-not-allowed disabled:opacity-45 disabled:hover:translate-y-0 rounded-lg ${
                     !unlocked
-                      ? 'bg-[#E7E2D7] text-[#525866]'
+                      ? 'bg-panel text-mist'
                       : defeated
-                        ? 'bg-[#10131A] text-white hover:bg-[#232836]'
+                        ? 'bg-panel3 text-cream hover:bg-[#33437A]'
                         : isFinalBoss
-                          ? 'bg-[#EAB308] text-[#10131A] hover:bg-[#CA8A04]'
-                          : 'bg-[#DC2626] text-white hover:bg-[#B91C1C]'
+                          ? 'bg-[#EAB308] text-ink hover:bg-[#CA8A04]'
+                          : 'bg-crimson text-white hover:bg-[#E93A50]'
                   }`}
                 >
                   {!unlocked ? (
                     <>
                       <Lock className="h-4 w-4" aria-hidden="true" />
-                      Unlock Previous Stage
+                      Locked
                     </>
                   ) : defeated ? (
                     <>
-                      Rematch Fighter
-                      <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                      Fight him again
                     </>
                   ) : isFinalBoss ? (
                     <>
-                      Title Fight
-                      <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                      Fight for the title
                     </>
                   ) : (
                     <>
-                      Challenge Fighter
-                      <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                      Fight him
                     </>
                   )}
                 </button>

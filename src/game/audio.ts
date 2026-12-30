@@ -868,6 +868,88 @@ class SoundEngine {
     });
   }
 
+  /** Crowd swell. `size` runs from a basement (0.2) to a stadium (1). */
+  crowdRoar(size = 0.6, seconds = 2.4) {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const length = Math.floor(ctx.sampleRate * seconds);
+    const buf = ctx.createBuffer(1, length, ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    let low = 0;
+    for (let i = 0; i < length; i++) {
+      low = low * 0.94 + (Math.random() * 2 - 1) * 0.06;
+      data[i] = low * 6 * (0.8 + 0.2 * Math.sin(i / 1700) * Math.sin(i / 5300));
+    }
+    [620, 1250].forEach((freq, i) => {
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(freq * 0.8, now);
+      bp.frequency.linearRampToValueAtTime(freq * 1.15, now + seconds * 0.4);
+      bp.Q.value = 0.8;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, now);
+      g.gain.linearRampToValueAtTime((i ? 0.1 : 0.2) * size, now + seconds * 0.22);
+      g.gain.linearRampToValueAtTime(0.0001, now + seconds);
+      src.connect(bp).connect(g).connect(ctx.destination);
+      src.start(now);
+    });
+  }
+
+  /** Lights slam on for a ring walk. */
+  lightsUp() {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const sub = ctx.createOscillator();
+    sub.type = 'sine';
+    sub.frequency.setValueAtTime(92, now);
+    sub.frequency.exponentialRampToValueAtTime(34, now + 0.7);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.42, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.8);
+    sub.connect(g).connect(ctx.destination);
+    sub.start(now);
+    sub.stop(now + 0.85);
+    this.pyro();
+  }
+
+  /** Spark fountain hiss. */
+  pyro() {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const src = ctx.createBufferSource();
+    src.buffer = this.noiseBuffer(ctx, 0.95);
+    const hp = ctx.createBiquadFilter();
+    hp.type = 'highpass';
+    hp.frequency.value = 2600;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.14, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.95);
+    src.connect(hp).connect(g).connect(ctx.destination);
+    src.start(now);
+  }
+
+  /** One beat of the walkout drum. */
+  walkDrum(strong = false) {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(strong ? 128 : 96, now);
+    osc.frequency.exponentialRampToValueAtTime(42, now + 0.2);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(strong ? 0.36 : 0.2, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+    osc.connect(g).connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.26);
+  }
+
   verdictFanfare(victory: boolean, isChampionship = false) {
     const ctx = this.ensureContext();
     if (!ctx) return;

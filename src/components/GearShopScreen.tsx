@@ -87,11 +87,11 @@ export function GearShopScreen({
 
   const heatBarColor =
     mods.refSuspicion >= 65
-      ? 'bg-[#DC2626]'
+      ? 'bg-crimson'
       : mods.refSuspicion >= 40
         ? 'bg-[#F97316]'
         : mods.refSuspicion >= 18
-          ? 'bg-[#F59E0B]'
+          ? 'bg-brass'
           : 'bg-[#16A34A]';
 
   const boxerPreview: BoxerProfile = {
@@ -102,32 +102,28 @@ export function GearShopScreen({
   return (
     <div className="mx-auto w-full max-w-6xl px-4 py-6 sm:px-6 lg:px-8">
       {/* Top Shop Banner */}
-      <div className="flex flex-wrap items-center justify-between gap-4 border-2 border-[#10131A] bg-[#10131A] p-5 text-white manga-shadow">
+      <div className="flex flex-wrap items-center justify-between gap-4 border border-line bg-[#0C1226] p-5 text-white manga-shadow rounded-lg">
         <div>
-          <p className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[#F59E0B]">
-            <ShoppingBag className="h-3.5 w-3.5" aria-hidden="true" />
-            Fight Gear &amp; Back-Alley Corner
-          </p>
-          <h1 className="mt-0.5 font-display text-4xl font-black leading-none tracking-tight sm:text-5xl">
-            LOCKER ROOM SHOP
+          <h1 className="print-brass text-6xl font-black leading-[0.86]">
+            GEAR SHOP
           </h1>
-          <p className="mt-1.5 text-xs text-white/70">
-            Upgrade legal gloves &amp; ultralight kits for pure speed, or sneak up to{' '}
-            <strong className="text-[#FB7185]">{MAX_ACTIVE_CHEATS} illegal cheats</strong> past the Referee!
+          <p className="mt-2 text-sm text-mist">
+            Better gloves and lighter kit, or up to{' '}
+            <strong className="text-[#FFA3AC]">{MAX_ACTIVE_CHEATS} illegal cheats</strong> if you can get them past the referee.
           </p>
         </div>
 
         <div className="flex items-center gap-3">
-          <div className="border-2 border-[#F59E0B] bg-[#181C26] px-4 py-2 text-right">
-            <p className="text-[10px] font-bold uppercase tracking-wider text-white/60">Fight Purse</p>
-            <p className="font-mono-num text-2xl font-black leading-none text-[#FDE047]">
+          <div className="rounded-lg bg-panel2 px-4 py-2">
+            <p className="text-xs font-semibold text-mist">Your purse</p>
+            <p className="font-mono-num text-2xl font-black leading-none text-brass">
               {formatCash(cash)}
             </p>
           </div>
           <button
             type="button"
             onClick={onEnterRing}
-            className="touch-btn min-h-[48px] border-2 border-[#10131A] bg-[#DC2626] px-5 text-sm font-bold text-white transition-transform hover:-translate-y-0.5 hover:bg-[#B91C1C]"
+            className="touch-btn min-h-[48px] border border-line bg-crimson px-5 text-sm font-bold text-white transition-transform hover:-translate-y-0.5 hover:bg-[#E93A50] rounded-lg"
           >
             Enter Ring
           </button>
@@ -137,61 +133,61 @@ export function GearShopScreen({
       <div className="mt-6 grid gap-6 lg:grid-cols-12">
         {/* Left: Live Boxer Preview + Loadout Summary + Ref Heat */}
         <div className="space-y-4 lg:col-span-4">
-          <div className="overflow-hidden border-2 border-[#10131A] bg-white manga-shadow-sm">
-            <div className="flex items-center justify-between border-b-2 border-[#10131A] bg-[#F4F1EA] px-4 py-2">
-              <span className="text-xs font-black uppercase tracking-wider text-[#10131A]">
+          <div className="overflow-hidden border border-line bg-panel manga-shadow-sm rounded-lg">
+            <div className="flex items-center justify-between border-b border-line bg-panel2 px-4 py-2">
+              <span className="text-xs font-black uppercase tracking-wider text-cream">
                 {boxer.name}
               </span>
-              <span className="font-mono-num text-[11px] font-bold text-[#525866]">
+              <span className="font-mono-num text-[11px] font-bold text-mist">
                 {mods.activeCheatCount}/{MAX_ACTIVE_CHEATS} Cheats
               </span>
             </div>
-            <div className="relative h-56 w-full bg-[#14171F]">
+            <div className="relative h-56 w-full bg-[#0F1730]">
               <HeroPreviewCanvas boxer={boxerPreview} punchTrigger={previewTick} />
               {mods.hasSuperLube && (
-                <span className="absolute left-2 top-2 border border-[#38BDF8] bg-[#0C4A6E]/90 px-2 py-0.5 text-[10px] font-bold text-[#BAE6FD]">
+                <span className="absolute left-2 top-2 border border-[#38BDF8] bg-[#0C4A6E]/90 px-2 py-0.5 text-[10px] font-bold text-[#BAE6FD] rounded-lg">
                   LUBED UP
                 </span>
               )}
               {mods.hasSpikes && (
-                <span className="absolute right-2 top-2 border border-[#EF4444] bg-[#7F1D1D]/90 px-2 py-0.5 text-[10px] font-bold text-[#FECACA]">
+                <span className="absolute right-2 top-2 border border-[#EF4444] bg-[#7F1D1D]/90 px-2 py-0.5 text-[10px] font-bold text-[#FECACA] rounded-lg">
                   SPIKED
                 </span>
               )}
             </div>
 
             {/* Active Multipliers */}
-            <div className="grid grid-cols-2 gap-2 border-t-2 border-[#10131A] p-3 text-xs">
-              <div className="border border-[#10131A]/15 bg-[#F4F1EA] p-2">
-                <p className="text-[10px] font-semibold text-[#525866]">Power Bonus</p>
-                <p className="font-mono-num text-base font-black text-[#DC2626]">
+            <div className="grid grid-cols-2 gap-2 border-t border-line p-3 text-xs">
+              <div className="border border-line/60 bg-panel2 p-2 rounded-lg">
+                <p className="text-[10px] font-semibold text-mist">Power Bonus</p>
+                <p className="font-mono-num text-base font-black text-ember">
                   +{Math.round((mods.powerMul - 1) * 100)}%
                 </p>
               </div>
-              <div className="border border-[#10131A]/15 bg-[#F4F1EA] p-2">
-                <p className="text-[10px] font-semibold text-[#525866]">Speed Bonus</p>
-                <p className="font-mono-num text-base font-black text-[#0284C7]">
+              <div className="border border-line/60 bg-panel2 p-2 rounded-lg">
+                <p className="text-[10px] font-semibold text-mist">Speed Bonus</p>
+                <p className="font-mono-num text-base font-black text-[#7DB4FF]">
                   +{Math.round((mods.speedMul - 1) * 100)}%
                 </p>
               </div>
-              <div className="border border-[#10131A]/15 bg-[#F4F1EA] p-2">
-                <p className="text-[10px] font-semibold text-[#525866]">Max HP / STA</p>
-                <p className="font-mono-num text-sm font-black text-[#10131A]">
+              <div className="border border-line/60 bg-panel2 p-2 rounded-lg">
+                <p className="text-[10px] font-semibold text-mist">Max HP / STA</p>
+                <p className="font-mono-num text-sm font-black text-cream">
                   +{mods.hpMaxBonus} / +{mods.staminaMaxBonus}
                 </p>
               </div>
-              <div className="border border-[#10131A]/15 bg-[#F4F1EA] p-2">
-                <p className="text-[10px] font-semibold text-[#525866]">Guard Crush</p>
-                <p className="font-mono-num text-base font-black text-[#D97706]">
+              <div className="border border-line/60 bg-panel2 p-2 rounded-lg">
+                <p className="text-[10px] font-semibold text-mist">Guard Crush</p>
+                <p className="font-mono-num text-base font-black text-brass">
                   +{Math.round((mods.guardCrushMul - 1) * 100)}%
                 </p>
               </div>
             </div>
 
             {/* Referee Suspicion Meter */}
-            <div className="border-t-2 border-[#10131A] bg-[#14171F] p-3 text-white">
+            <div className="border-t border-line bg-[#0F1730] p-3 text-white">
               <div className="flex items-center justify-between text-[11px] font-bold">
-                <span className="flex items-center gap-1.5 text-[#F59E0B]">
+                <span className="flex items-center gap-1.5 text-brass">
                   <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />
                   Referee Heat
                 </span>
@@ -199,7 +195,7 @@ export function GearShopScreen({
                   {heatLabel} ({mods.refSuspicion}%)
                 </span>
               </div>
-              <div className="mt-1.5 h-2.5 w-full overflow-hidden border border-white/25 bg-[#0C0E14]">
+              <div className="mt-1.5 h-2.5 w-full overflow-hidden border border-white/25 bg-[#0C0E14] rounded-lg">
                 <div
                   className={`h-full transition-[width] duration-300 ${heatBarColor}`}
                   style={{width: `${Math.max(4, mods.refSuspicion)}%`}}
@@ -214,31 +210,31 @@ export function GearShopScreen({
           </div>
 
           {/* Equipped Summary */}
-          <div className="border-2 border-[#10131A] bg-white p-3.5 text-xs manga-shadow-sm">
-            <p className="font-black uppercase tracking-wider text-[#10131A]">Equipped Loadout</p>
-            <div className="mt-2 space-y-1.5 text-[#525866]">
+          <div className="border border-line bg-panel p-3.5 text-xs manga-shadow-sm rounded-lg">
+            <p className="font-black uppercase tracking-wider text-cream">Equipped Loadout</p>
+            <div className="mt-2 space-y-1.5 text-mist">
               <div className="flex justify-between gap-2">
                 <span>Gloves</span>
-                <strong className="text-[#10131A]">{getGearById(equipped.gloves).name}</strong>
+                <strong className="text-cream">{getGearById(equipped.gloves).name}</strong>
               </div>
               <div className="flex justify-between gap-2">
                 <span>Kit</span>
-                <strong className="text-[#10131A]">{getGearById(equipped.apparel).name}</strong>
+                <strong className="text-cream">{getGearById(equipped.apparel).name}</strong>
               </div>
               <div className="flex justify-between gap-2">
                 <span>Protection</span>
-                <strong className="text-[#10131A]">{getGearById(equipped.protection).name}</strong>
+                <strong className="text-cream">{getGearById(equipped.protection).name}</strong>
               </div>
-              <div className="border-t border-[#10131A]/15 pt-1.5">
-                <span className="font-semibold text-[#DC2626]">Active Cheats:</span>
+              <div className="border-t border-line/60 pt-1.5">
+                <span className="font-semibold text-ember">Active Cheats:</span>
                 {equipped.cheats.length === 0 ? (
-                  <p className="mt-0.5 text-[11px] text-[#525866]">None equipped</p>
+                  <p className="mt-0.5 text-[11px] text-mist">None equipped</p>
                 ) : (
                   <div className="mt-1 flex flex-wrap gap-1">
                     {equipped.cheats.map((cid) => (
                       <span
                         key={cid}
-                        className="border border-[#DC2626] bg-[#FEF2F2] px-1.5 py-0.5 text-[10px] font-bold text-[#991B1B]"
+                        className="border border-[#DC2626] bg-[#FEF2F2] px-1.5 py-0.5 text-[10px] font-bold text-[#991B1B] rounded-lg"
                       >
                         {getGearById(cid).name}
                       </span>
@@ -260,14 +256,14 @@ export function GearShopScreen({
                   key={t.id}
                   type="button"
                   onClick={() => setTab(t.id)}
-                  className={`touch-btn flex min-h-[46px] flex-col items-center justify-center border-2 border-[#10131A] px-2 text-xs font-black transition-colors ${
+                  className={`touch-btn flex min-h-[46px] flex-col items-center justify-center border border-line px-2 text-xs font-black transition-colors rounded-lg ${
                     active
                       ? t.id === 'cheat'
-                        ? 'bg-[#7F1D1D] text-[#FDE047] manga-shadow-sm'
-                        : 'bg-[#10131A] text-white manga-shadow-sm'
+                        ? 'bg-[#7F1D1D] text-brass manga-shadow-sm'
+                        : 'bg-cream text-ink manga-shadow-sm'
                       : t.id === 'cheat'
-                        ? 'bg-[#FEF2F2] text-[#991B1B] hover:bg-[#FEE2E2]'
-                        : 'bg-white text-[#10131A] hover:bg-[#F4F1EA]'
+                        ? 'bg-[#331521] text-[#FFA3AC] hover:bg-[#451B2B]'
+                        : 'bg-panel text-cream hover:bg-panel3'
                   }`}
                 >
                   <span className="flex items-center gap-1">
@@ -275,7 +271,7 @@ export function GearShopScreen({
                     {t.label}
                   </span>
                   {t.badge && (
-                    <span className={`text-[9px] tracking-wider ${active ? 'text-[#FCA5A5]' : 'text-[#DC2626]'}`}>
+                    <span className={`text-[9px] tracking-wider ${active ? 'text-[#FCA5A5]' : 'text-ember'}`}>
                       {t.badge} ({equipped.cheats.length}/{MAX_ACTIVE_CHEATS})
                     </span>
                   )}
@@ -288,10 +284,10 @@ export function GearShopScreen({
             <div className="mt-3 flex items-start gap-2.5 border-2 border-[#DC2626] bg-[#1F1215] p-3 text-xs text-white/85">
               <Skull className="mt-0.5 h-4 w-4 shrink-0 text-[#FB7185]" aria-hidden="true" />
               <p className="leading-snug">
-                <strong className="text-[#FDE047]">Contraband Warning:</strong> Stack up to{' '}
+                <strong className="text-brass">Contraband Warning:</strong> Stack up to{' '}
                 {MAX_ACTIVE_CHEATS} cheats! Every foul or ref inspection adds a warning.{' '}
                 <strong className="text-white">Foul 1 = Warning</strong> ·{' '}
-                <strong className="text-[#F59E0B]">Foul 2 = -1 Judge Point</strong> ·{' '}
+                <strong className="text-brass">Foul 2 = -1 Judge Point</strong> ·{' '}
                 <strong className="text-[#EF4444]">Foul 3 = Disqualification (DQ)</strong>!
                 Tip: Duck + Body Punch throws an illegal low blow to the groin!
               </p>
@@ -309,12 +305,12 @@ export function GearShopScreen({
               return (
                 <div
                   key={item.id}
-                  className={`flex flex-col justify-between border-2 border-[#10131A] p-4 transition-transform ${
+                  className={`flex flex-col justify-between border border-line p-4 transition-transform rounded-lg ${
                     isEq
                       ? item.isIllegal
                         ? 'bg-[#2A1419] text-white manga-shadow-sm'
-                        : 'bg-[#10131A] text-white manga-shadow-sm'
-                      : 'bg-white text-[#10131A]'
+                        : 'bg-panel3 text-cream ring-2 ring-brass'
+                      : 'bg-panel text-cream'
                   }`}
                 >
                   <div>
@@ -344,31 +340,31 @@ export function GearShopScreen({
                           isOwned
                             ? isEq
                               ? 'text-[#4ADE80]'
-                              : 'text-[#059669]'
+                              : 'text-leaf'
                             : canAfford
                               ? isEq
-                                ? 'text-[#FDE047]'
-                                : 'text-[#10131A]'
-                              : 'text-[#DC2626]'
+                                ? 'text-brass'
+                                : 'text-cream'
+                              : 'text-ember'
                         }`}
                       >
                         {isOwned ? (isEq ? 'EQUIPPED' : 'OWNED') : formatCash(item.price)}
                       </span>
                     </div>
 
-                    <p className={`mt-2 text-xs leading-snug ${isEq ? 'text-white/80' : 'text-[#525866]'}`}>
+                    <p className={`mt-2 text-xs leading-snug ${isEq ? 'text-white/80' : 'text-mist'}`}>
                       {item.description}
                     </p>
 
                     <p
                       className={`mt-2.5 text-[11px] font-bold ${
-                        isEq ? 'text-[#38BDF8]' : item.isIllegal ? 'text-[#B45309]' : 'text-[#059669]'
+                        isEq ? 'text-[#38BDF8]' : item.isIllegal ? 'text-brass' : 'text-leaf'
                       }`}
                     >
                       {item.perkLabel}
                     </p>
                     {item.riskLabel && (
-                      <p className={`mt-0.5 text-[10px] font-semibold ${isEq ? 'text-[#FCA5A5]' : 'text-[#DC2626]'}`}>
+                      <p className={`mt-0.5 text-[10px] font-semibold ${isEq ? 'text-[#FCA5A5]' : 'text-ember'}`}>
                         Risk: {item.riskLabel}
                       </p>
                     )}
@@ -378,16 +374,16 @@ export function GearShopScreen({
                     type="button"
                     disabled={(!isOwned && !canAfford) || cheatsFull}
                     onClick={() => handleAction(item)}
-                    className={`touch-btn mt-4 inline-flex min-h-[42px] w-full items-center justify-center gap-1.5 border-2 border-[#10131A] px-3 text-xs font-black transition-colors disabled:opacity-45 ${
+                    className={`touch-btn mt-4 inline-flex min-h-[42px] w-full items-center justify-center gap-1.5 border border-line px-3 text-xs font-black transition-colors disabled:opacity-45 rounded-lg ${
                       isEq
                         ? item.category === 'cheat'
-                          ? 'bg-[#F59E0B] text-[#10131A] hover:bg-[#FDE047]'
+                          ? 'bg-brass text-ink hover:bg-[#FDE047]'
                           : 'bg-[#16A34A] text-white'
                         : isOwned
-                          ? 'bg-[#F4F1EA] text-[#10131A] hover:bg-[#E7E2D7]'
+                          ? 'bg-panel2 text-cream hover:bg-panel3'
                           : item.isIllegal
-                            ? 'bg-[#DC2626] text-white hover:bg-[#B91C1C]'
-                            : 'bg-[#10131A] text-white hover:bg-[#232836]'
+                            ? 'bg-crimson text-white hover:bg-[#E93A50]'
+                            : 'bg-crimson text-white hover:bg-[#E93A50]'
                     }`}
                   >
                     {isEq ? (

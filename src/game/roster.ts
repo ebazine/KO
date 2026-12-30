@@ -1,3 +1,8 @@
+import arenaHeroKeyartUrl from '../assets/images/arena_hero_keyart_1797848854158.jpg';
+import stageBlockGymUrl from '../assets/images/stage_block_gym_1797954243115.jpg';
+import stageDistrictArenaUrl from '../assets/images/stage_district_arena_1797954241786.jpg';
+import stageCountryStadiumUrl from '../assets/images/stage_country_stadium_1797954244390.jpg';
+import stageWorldFinalsUrl from '../assets/images/stage_world_finals_1797954245427.jpg';
 import {
   BASE_STAT_VALUE,
   MAX_STAT_VALUE,
@@ -17,12 +22,12 @@ import type {
   StageId,
 } from './types';
 
-export const HERO_KEYART_URL = '/src/assets/images/arena_hero_keyart_1797848854158.jpg';
+export const HERO_KEYART_URL = arenaHeroKeyartUrl;
 
-const BANNER_BLOCK = '/src/assets/images/stage_block_gym_1797954243115.jpg';
-const BANNER_DISTRICT = '/src/assets/images/stage_district_arena_1797954241786.jpg';
-const BANNER_COUNTRY = '/src/assets/images/stage_country_stadium_1797954244390.jpg';
-const BANNER_WORLD = '/src/assets/images/stage_world_finals_1797954245427.jpg';
+const BANNER_BLOCK = stageBlockGymUrl;
+const BANNER_DISTRICT = stageDistrictArenaUrl;
+const BANNER_COUNTRY = stageCountryStadiumUrl;
+const BANNER_WORLD = stageWorldFinalsUrl;
 
 export const STAT_BONUS_POOL = STARTING_BONUS_POOL;
 export const BASE_STAT = BASE_STAT_VALUE;

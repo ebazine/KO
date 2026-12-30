@@ -68,18 +68,18 @@ export function StrategyNotebookPanel({
       className={
         isDark
           ? 'space-y-3 text-white'
-          : 'space-y-3 border-2 border-[#10131A] bg-[#F4F1EA] p-4 text-[#10131A]'
+          : 'space-y-3 border border-line bg-panel2 p-4 text-cream rounded-lg'
       }
     >
       {/* Header */}
       <div
         className={`flex flex-wrap items-center justify-between gap-2 border-b pb-2 ${
-          isDark ? 'border-white/15' : 'border-[#10131A]/15'
+          isDark ? 'border-white/15' : 'border-line/60'
         }`}
       >
         <div className="flex items-center gap-2">
           <ClipboardList
-            className={`h-4 w-4 shrink-0 ${isDark ? 'text-[#F59E0B]' : 'text-[#DC2626]'}`}
+            className={`h-4 w-4 shrink-0 ${isDark ? 'text-brass' : 'text-ember'}`}
             aria-hidden="true"
           />
           <h3 className="font-display text-2xl font-black leading-none tracking-tight">
@@ -88,7 +88,7 @@ export function StrategyNotebookPanel({
         </div>
         <span
           className={`font-mono-num text-[11px] font-bold ${
-            isDark ? 'text-white/65' : 'text-[#525866]'
+            isDark ? 'text-white/65' : 'text-mist'
           }`}
         >
           {normalized.observedMoves.length}/{opponent.patterns.length} moves scouted
@@ -101,12 +101,12 @@ export function StrategyNotebookPanel({
         className={`border p-3 text-xs ${
           isDark
             ? 'border-white/15 bg-[#0C0E14] text-white/85'
-            : 'border-[#10131A]/20 bg-white text-[#232836]'
+            : 'border-line bg-panel text-cream/85'
         }`}
       >
         <div className="flex items-center gap-1.5 font-bold">
           <Shield
-            className={`h-3.5 w-3.5 shrink-0 ${isDark ? 'text-[#38BDF8]' : 'text-[#0284C7]'}`}
+            className={`h-3.5 w-3.5 shrink-0 ${isDark ? 'text-[#38BDF8]' : 'text-[#7DB4FF]'}`}
             aria-hidden="true"
           />
           <span>Defense &amp; Guard Tendencies</span>
@@ -116,7 +116,7 @@ export function StrategyNotebookPanel({
           {formatGuardZoneLabel(normalized.observedGuardHabit ?? guardProf.defaultGuard)} —{' '}
           {guardProf.guardHabitLabel}.
         </p>
-        <p className={`mt-1 leading-relaxed ${isDark ? 'text-[#FDE047]' : 'text-[#B45309]'}`}>
+        <p className={`mt-1 leading-relaxed ${isDark ? 'text-brass' : 'text-brass'}`}>
           <strong>How to Crack:</strong> {guardProf.breakPlan}
         </p>
         {(normalized.observedCheckCounters > 0 ||
@@ -127,7 +127,7 @@ export function StrategyNotebookPanel({
             className={`mt-1.5 border-t pt-1.5 font-mono-num text-[11px] ${
               isDark
                 ? 'border-white/10 text-white/75'
-                : 'border-[#10131A]/10 text-[#525866]'
+                : 'border-line/50 text-mist'
             }`}
           >
             Recorded Live:
@@ -145,7 +145,7 @@ export function StrategyNotebookPanel({
         <div className="flex items-center justify-between gap-2">
           <span
             className={`flex items-center gap-1.5 text-xs font-bold ${
-              isDark ? 'text-[#F59E0B]' : 'text-[#10131A]'
+              isDark ? 'text-brass' : 'text-cream'
             }`}
           >
             <Target className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
@@ -154,7 +154,7 @@ export function StrategyNotebookPanel({
         </div>
         {normalized.observedMoves.length === 0 ? (
           <p
-            className={`mt-1 text-xs ${isDark ? 'text-white/60' : 'text-[#525866]'}`}
+            className={`mt-1 text-xs ${isDark ? 'text-white/60' : 'text-mist'}`}
           >
             Step into the ring to auto-record {opponent.name}&apos;s attack sequence, evade directions, and feint traps here.
           </p>
@@ -163,7 +163,7 @@ export function StrategyNotebookPanel({
             className={`mt-1.5 divide-y border ${
               isDark
                 ? 'divide-white/10 border-white/15 bg-[#0C0E14]'
-                : 'divide-[#10131A]/10 border-[#10131A]/20 bg-white'
+                : 'divide-line/50 border-line bg-panel'
             }`}
           >
             {normalized.observedMoves.map((mv) => (
@@ -176,7 +176,7 @@ export function StrategyNotebookPanel({
                   {mv.feintsSeen > 0 && (
                     <span
                       className={`ml-2 font-mono-num text-[10px] font-bold ${
-                        isDark ? 'text-[#F59E0B]' : 'text-[#D97706]'
+                        isDark ? 'text-brass' : 'text-brass'
                       }`}
                     >
                       FEINTS {mv.feintsSeen}×
@@ -185,7 +185,7 @@ export function StrategyNotebookPanel({
                 </div>
                 <span
                   className={`shrink-0 font-mono-num text-[11px] font-bold ${
-                    isDark ? 'text-[#38BDF8]' : 'text-[#DC2626]'
+                    isDark ? 'text-[#38BDF8]' : 'text-ember'
                   }`}
                 >
                   {formatAvoidHint(mv.avoid)}
@@ -199,7 +199,7 @@ export function StrategyNotebookPanel({
       {/* Player Strategy Quick-Tags */}
       <div>
         <p
-          className={`text-xs font-bold ${isDark ? 'text-[#F59E0B]' : 'text-[#10131A]'}`}
+          className={`text-xs font-bold ${isDark ? 'text-brass' : 'text-cream'}`}
         >
           Your Gameplan Checkpoints
         </p>
@@ -214,11 +214,11 @@ export function StrategyNotebookPanel({
                 className={`touch-btn min-h-[30px] border px-2 py-0.5 text-[11px] font-bold transition-colors ${
                   active
                     ? isDark
-                      ? 'border-[#FDE047] bg-[#F59E0B] text-[#10131A]'
-                      : 'border-[#10131A] bg-[#10131A] text-[#FDE047]'
+                      ? 'border-[#FDE047] bg-brass text-ink'
+                      : 'border-line bg-[#0C1226] text-brass'
                     : isDark
                       ? 'border-white/20 bg-white/5 text-white/75 hover:border-white/50 hover:text-white'
-                      : 'border-[#10131A]/25 bg-white text-[#525866] hover:border-[#10131A] hover:text-[#10131A]'
+                      : 'border-line bg-panel text-mist hover:border-mist hover:text-cream'
                 }`}
               >
                 {active ? '✓ ' : '+ '}
@@ -234,7 +234,7 @@ export function StrategyNotebookPanel({
         <div className="flex items-center justify-between gap-2">
           <label
             htmlFor={`scout-note-${opponent.id}-${variant}`}
-            className={`text-xs font-bold ${isDark ? 'text-white' : 'text-[#10131A]'}`}
+            className={`text-xs font-bold ${isDark ? 'text-white' : 'text-cream'}`}
           >
             Your Recorded Strategy Notes for {opponent.name}
           </label>
@@ -255,13 +255,13 @@ export function StrategyNotebookPanel({
           placeholder={`Write what ${opponent.name} does & how to beat him (e.g. "Keeps gloves high, blocks jabs & check-counters. Dig L-Hook to ribs first, wait out his feint, then counter Cross.")`}
           className={`mt-1.5 w-full resize-none border-2 p-2.5 text-xs leading-relaxed focus:outline-none ${
             isDark
-              ? 'border-white/25 bg-[#0C0E14] text-white placeholder:text-white/40 focus:border-[#F59E0B]'
-              : 'border-[#10131A] bg-white text-[#10131A] placeholder:text-[#525866]/70 focus:border-[#DC2626]'
+              ? 'border-white/25 bg-[#0C0E14] text-white placeholder:text-white/40 focus:border-brass'
+              : 'border-line bg-panel text-cream placeholder:text-mist/70 focus:border-[#DC2626]'
           }`}
         />
         <div className="mt-1.5 flex items-center justify-between gap-2">
           <span
-            className={`text-[10px] ${isDark ? 'text-white/55' : 'text-[#525866]'}`}
+            className={`text-[10px] ${isDark ? 'text-white/55' : 'text-mist'}`}
           >
             Saved automatically to your Fight Tape per opponent.
           </span>
@@ -270,8 +270,8 @@ export function StrategyNotebookPanel({
             onClick={handleSaveNote}
             className={`touch-btn min-h-[32px] border-2 px-3 text-xs font-bold transition-colors ${
               isDark
-                ? 'border-[#F59E0B] bg-[#F59E0B] text-[#10131A] hover:bg-[#FBBF24]'
-                : 'border-[#10131A] bg-[#DC2626] text-white hover:bg-[#B91C1C]'
+                ? 'border-brass bg-brass text-ink hover:bg-[#FBBF24]'
+                : 'border-line bg-crimson text-white hover:bg-[#E93A50]'
             }`}
           >
             Save Note

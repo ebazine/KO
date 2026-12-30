@@ -13,7 +13,7 @@ export function PWAInstallButton() {
       <button
         type="button"
         onClick={() => void install()}
-        className="touch-btn inline-flex min-h-[40px] items-center gap-2 whitespace-nowrap shrink-0 border-2 border-[#10131A] bg-[#F59E0B] px-3.5 py-1.5 text-xs font-bold text-[#10131A] manga-shadow-sm transition-transform hover:-translate-y-0.5 active:translate-y-0"
+        className="touch-btn inline-flex min-h-[40px] items-center gap-2 whitespace-nowrap shrink-0 border border-line bg-brass px-3.5 py-1.5 text-xs font-bold text-ink manga-shadow-sm transition-transform hover:-translate-y-0.5 active:translate-y-0 rounded-lg"
       >
         <Download className="h-3.5 w-3.5" aria-hidden="true" />
         Install App
@@ -27,7 +27,7 @@ export function PWAInstallButton() {
         <button
           type="button"
           onClick={() => setShowIOSGuide(true)}
-          className="touch-btn inline-flex min-h-[40px] items-center gap-1.5 whitespace-nowrap shrink-0 border-2 border-[#10131A] bg-white px-3 py-1.5 text-xs font-semibold text-[#10131A] hover:bg-[#F4F1EA]"
+          className="touch-btn inline-flex min-h-[40px] items-center gap-1.5 whitespace-nowrap shrink-0 border border-line bg-panel px-3 py-1.5 text-xs font-semibold text-cream hover:bg-panel3 rounded-lg"
         >
           <Download className="h-3.5 w-3.5" aria-hidden="true" />
           Install
@@ -35,21 +35,21 @@ export function PWAInstallButton() {
 
         {showIOSGuide && (
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
-            <div className="w-full max-w-sm border-2 border-[#10131A] bg-[#F4F1EA] p-6 manga-shadow">
+            <div className="w-full max-w-sm border border-line bg-panel2 p-6 manga-shadow rounded-lg">
               <div className="flex items-start justify-between gap-4">
-                <h3 className="font-display text-3xl font-black tracking-tight text-[#10131A]">
+                <h3 className="font-display text-3xl font-black tracking-tight text-cream">
                   Install on iPhone
                 </h3>
                 <button
                   type="button"
                   onClick={() => setShowIOSGuide(false)}
                   aria-label="Close install guide"
-                  className="flex h-9 w-9 items-center justify-center border-2 border-[#10131A] bg-white text-[#10131A]"
+                  className="flex h-9 w-9 items-center justify-center border border-line bg-panel text-cream rounded-lg"
                 >
                   <X className="h-4 w-4" />
                 </button>
               </div>
-              <ol className="mt-4 space-y-2 text-sm text-[#232836]">
+              <ol className="mt-4 space-y-2 text-sm text-cream/85">
                 <li>1. Tap the <strong>Share</strong> icon in Safari&apos;s toolbar.</li>
                 <li>2. Scroll down and select <strong>Add to Home Screen</strong>.</li>
                 <li>3. Launch <strong>Iron Ink KO</strong> fullscreen anytime.</li>
@@ -57,7 +57,7 @@ export function PWAInstallButton() {
               <button
                 type="button"
                 onClick={() => setShowIOSGuide(false)}
-                className="mt-5 w-full min-h-[44px] border-2 border-[#10131A] bg-[#DC2626] px-4 py-2 text-sm font-bold text-white"
+                className="mt-5 w-full min-h-[44px] border border-line bg-crimson px-4 py-2 text-sm font-bold text-white rounded-lg"
               >
                 Got it
               </button>

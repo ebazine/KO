@@ -222,13 +222,13 @@ export function BoxerStudioScreen({boxer, progress, onSave, onEnterRing}: BoxerS
 
   return (
     <div className="mx-auto w-full max-w-7xl px-4 pb-16 pt-6 sm:px-6 lg:px-8">
-      <div className="flex flex-wrap items-end justify-between gap-4 border-b-2 border-[#10131A] pb-4">
+      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-line pb-4">
         <div>
-          <h1 className="font-display text-5xl font-black tracking-tight text-[#10131A]">
-            Boxer Studio &amp; Skills
+          <h1 className="print-red text-6xl font-black leading-[0.86]">
+            YOUR BOXER
           </h1>
-          <p className="mt-1 text-sm text-[#525866]">
-            Level {levelInfo.level} · OVR {ovr} · {archetype} · Earn +{POINTS_PER_LEVEL} skill points per level up and +{POINTS_PER_STAGE_UNLOCK} on every stage unlock.
+          <p className="mt-2 text-sm text-mist">
+            Level {levelInfo.level}, rated {ovr}. {archetype}. Each level pays {POINTS_PER_LEVEL} skill points and each new venue {POINTS_PER_STAGE_UNLOCK} more.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-3">
@@ -242,7 +242,7 @@ export function BoxerStudioScreen({boxer, progress, onSave, onEnterRing}: BoxerS
               }));
               setSavedNote(false);
             }}
-            className="touch-btn inline-flex min-h-[42px] items-center gap-2 whitespace-nowrap border-2 border-[#10131A] bg-white px-4 py-2 text-xs font-bold text-[#10131A] hover:bg-[#E7E2D7]"
+            className="touch-btn inline-flex min-h-[42px] items-center gap-2 whitespace-nowrap border border-line bg-panel px-4 py-2 text-xs font-bold text-cream hover:bg-panel3 rounded-lg"
           >
             <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
             Default Look
@@ -250,7 +250,7 @@ export function BoxerStudioScreen({boxer, progress, onSave, onEnterRing}: BoxerS
           <button
             type="button"
             onClick={handleSave}
-            className="touch-btn inline-flex min-h-[42px] items-center gap-2 whitespace-nowrap border-2 border-[#10131A] bg-[#10131A] px-4 py-2 text-xs font-bold text-white hover:bg-[#232836]"
+            className="touch-btn inline-flex min-h-[42px] items-center gap-2 whitespace-nowrap border border-line bg-[#0C1226] px-4 py-2 text-xs font-bold text-white hover:bg-panel3 rounded-lg"
           >
             <Check className="h-3.5 w-3.5" aria-hidden="true" />
             {savedNote ? 'Saved' : 'Save Fighter'}
@@ -258,7 +258,7 @@ export function BoxerStudioScreen({boxer, progress, onSave, onEnterRing}: BoxerS
           <button
             type="button"
             onClick={handleEnterRing}
-            className="touch-btn inline-flex min-h-[42px] items-center gap-2 whitespace-nowrap border-2 border-[#10131A] bg-[#DC2626] px-5 py-2 text-xs font-bold text-white manga-shadow-sm hover:bg-[#B91C1C]"
+            className="touch-btn inline-flex min-h-[42px] items-center gap-2 whitespace-nowrap border border-line bg-crimson px-5 py-2 text-xs font-bold text-white manga-shadow-sm hover:bg-[#E93A50] rounded-lg"
           >
             Fight Now
           </button>
@@ -268,13 +268,13 @@ export function BoxerStudioScreen({boxer, progress, onSave, onEnterRing}: BoxerS
       <div className="mt-6 grid gap-6 lg:grid-cols-12">
         {/* Sticky Preview & Skill Point Bank Column */}
         <div className="flex flex-col gap-4 lg:sticky lg:top-24 lg:col-span-4 lg:self-start">
-          <div className="overflow-hidden border-2 border-[#10131A] bg-[#F4F1EA] manga-shadow">
-            <div className="flex items-center justify-between gap-2 border-b-2 border-[#10131A] bg-white px-4 py-3">
+          <div className="overflow-hidden border border-line bg-panel2 manga-shadow rounded-lg">
+            <div className="flex items-center justify-between gap-2 border-b border-line bg-panel px-4 py-3">
               <div className="min-w-0">
-                <p className="truncate font-display text-2xl font-black leading-none text-[#10131A]">
+                <p className="truncate font-display text-2xl font-black leading-none text-cream">
                   {draft.name || 'Unnamed Fighter'}
                 </p>
-                <p className="mt-0.5 truncate text-xs text-[#525866]">
+                <p className="mt-0.5 truncate text-xs text-mist">
                   Lv {levelInfo.level} · {archetype}
                 </p>
               </div>
@@ -282,14 +282,14 @@ export function BoxerStudioScreen({boxer, progress, onSave, onEnterRing}: BoxerS
                 <button
                   type="button"
                   onClick={triggerPreviewPunch}
-                  className="touch-btn inline-flex min-h-[38px] items-center gap-1 whitespace-nowrap border-2 border-[#10131A] bg-[#F4F1EA] px-2.5 py-1 text-xs font-bold text-[#10131A] active:scale-95"
+                  className="touch-btn inline-flex min-h-[38px] items-center gap-1 whitespace-nowrap border border-line bg-panel2 px-2.5 py-1 text-xs font-bold text-cream active:scale-95 rounded-lg"
                 >
                   Punch
                 </button>
                 <button
                   type="button"
                   onClick={triggerComboPreview}
-                  className="touch-btn inline-flex min-h-[38px] items-center gap-1 whitespace-nowrap border-2 border-[#10131A] bg-[#F59E0B] px-2.5 py-1 text-xs font-bold text-[#10131A] active:scale-95"
+                  className="touch-btn inline-flex min-h-[38px] items-center gap-1 whitespace-nowrap border border-line bg-brass px-2.5 py-1 text-xs font-bold text-ink active:scale-95 rounded-lg"
                 >
                   <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
                   Combo
@@ -306,73 +306,73 @@ export function BoxerStudioScreen({boxer, progress, onSave, onEnterRing}: BoxerS
           </div>
 
           {/* Skill Point Pool & Build Summary */}
-          <div className="border-2 border-[#10131A] bg-white p-5 manga-shadow">
+          <div className="border border-line bg-panel p-5 manga-shadow rounded-lg">
             <div className="flex items-baseline justify-between gap-2">
               <div>
-                <h2 className="font-display text-3xl font-black leading-none text-[#10131A]">
+                <h2 className="font-display text-3xl font-black leading-none text-cream">
                   Skill Points
                 </h2>
-                <p className="mt-1 font-mono-num text-[11px] text-[#525866]">
+                <p className="mt-1 font-mono-num text-[11px] text-mist">
                   XP {levelInfo.xpIntoLevel}/{levelInfo.xpNeeded} to Lv {levelInfo.level + 1}
                 </p>
               </div>
               <div className="text-right">
-                <p className="font-mono-num text-2xl font-black leading-none text-[#DC2626]">
+                <p className="font-mono-num text-2xl font-black leading-none text-ember">
                   {remaining}
-                  <span className="text-xs font-bold text-[#525866]">/{totalPool}</span>
+                  <span className="text-xs font-bold text-mist">/{totalPool}</span>
                 </p>
-                <p className="mt-0.5 text-[11px] font-semibold text-[#525866]">Available</p>
+                <p className="mt-0.5 text-[11px] font-semibold text-mist">Available</p>
               </div>
             </div>
 
-            <div className="mt-3 h-2 w-full overflow-hidden border border-[#10131A] bg-[#F4F1EA]">
+            <div className="mt-3 h-2 w-full overflow-hidden border border-line bg-panel2 rounded-lg">
               <div
-                className="h-full bg-[#DC2626] transition-[width] duration-300"
+                className="h-full bg-crimson transition-[width] duration-300"
                 style={{width: `${Math.round(levelInfo.progressRatio * 100)}%`}}
               />
             </div>
 
-            <div className="mt-4 grid grid-cols-3 gap-2 border-y border-[#10131A]/15 py-3 text-center">
+            <div className="mt-4 grid grid-cols-3 gap-2 border-y border-line/60 py-3 text-center">
               <div>
-                <p className="text-[11px] font-semibold text-[#525866]">Techniques</p>
-                <p className="font-mono-num text-base font-black text-[#10131A]">{usedTechPts} pts</p>
+                <p className="text-[11px] font-semibold text-mist">Techniques</p>
+                <p className="font-mono-num text-base font-black text-cream">{usedTechPts} pts</p>
               </div>
               <div>
-                <p className="text-[11px] font-semibold text-[#525866]">Attributes</p>
-                <p className="font-mono-num text-base font-black text-[#10131A]">{usedStatPts} pts</p>
+                <p className="text-[11px] font-semibold text-mist">Attributes</p>
+                <p className="font-mono-num text-base font-black text-cream">{usedStatPts} pts</p>
               </div>
               <div>
-                <p className="text-[11px] font-semibold text-[#525866]">OVR</p>
-                <p className="font-mono-num text-base font-black text-[#DC2626]">{ovr}</p>
+                <p className="text-[11px] font-semibold text-mist">OVR</p>
+                <p className="font-mono-num text-base font-black text-ember">{ovr}</p>
               </div>
             </div>
 
             <div className="mt-3.5">
-              <p className="text-xs font-bold text-[#10131A]">Signature Mastery</p>
+              <p className="text-xs font-bold text-cream">Signature Mastery</p>
               {topSkills.length > 0 ? (
-                <div className="mt-1.5 space-y-1 text-xs text-[#232836]">
+                <div className="mt-1.5 space-y-1 text-xs text-cream/85">
                   {topSkills.map((item) => (
                     <div key={item.id} className="flex items-center justify-between font-mono-num">
-                      <span className="font-semibold text-[#10131A]">{item.name}</span>
-                      <span className={item.rank >= 5 ? 'font-black text-[#B45309]' : 'font-bold text-[#525866]'}>
+                      <span className="font-semibold text-cream">{item.name}</span>
+                      <span className={item.rank >= 5 ? 'font-black text-brass' : 'font-bold text-mist'}>
                         Lv {item.rank}/{MAX_SKILL_RANK}
                       </span>
                     </div>
                   ))}
                 </div>
               ) : (
-                <p className="mt-1 text-xs text-[#525866]">
+                <p className="mt-1 text-xs text-mist">
                   Spend points on Jab, Right Hook, Uppercut, or Slip techniques to shape your fighting style.
                 </p>
               )}
             </div>
 
-            <div className="mt-4 flex items-center justify-between gap-2 border-t border-[#10131A]/15 pt-3 text-xs">
+            <div className="mt-4 flex items-center justify-between gap-2 border-t border-line/60 pt-3 text-xs">
               <button
                 type="button"
                 onClick={handleResetSkillsOnly}
                 disabled={usedTechPts === 0}
-                className="font-bold text-[#525866] underline hover:text-[#DC2626] disabled:no-underline disabled:opacity-40"
+                className="font-bold text-mist underline hover:text-ember disabled:no-underline disabled:opacity-40"
               >
                 Reset skills
               </button>
@@ -380,7 +380,7 @@ export function BoxerStudioScreen({boxer, progress, onSave, onEnterRing}: BoxerS
                 type="button"
                 onClick={handleResetAllPoints}
                 disabled={usedTotalPts === 0}
-                className="font-bold text-[#525866] underline hover:text-[#DC2626] disabled:no-underline disabled:opacity-40"
+                className="font-bold text-mist underline hover:text-ember disabled:no-underline disabled:opacity-40"
               >
                 Respec all points
               </button>
@@ -394,7 +394,7 @@ export function BoxerStudioScreen({boxer, progress, onSave, onEnterRing}: BoxerS
           <div
             role="tablist"
             aria-label="Boxer Studio sections"
-            className="grid grid-cols-3 gap-2 border-2 border-[#10131A] bg-white p-1.5 manga-shadow-sm"
+            className="grid grid-cols-3 gap-2 border border-line bg-panel p-1.5 manga-shadow-sm rounded-lg"
           >
             {(
               [
@@ -411,8 +411,8 @@ export function BoxerStudioScreen({boxer, progress, onSave, onEnterRing}: BoxerS
                 onClick={() => setActiveTab(tab.id)}
                 className={`touch-btn min-h-[42px] truncate px-3 text-xs font-bold transition-colors ${
                   activeTab === tab.id
-                    ? 'bg-[#10131A] text-white'
-                    : 'bg-[#F4F1EA] text-[#10131A] hover:bg-[#E7E2D7]'
+                    ? 'bg-cream text-ink'
+                    : 'bg-panel2 text-cream hover:bg-panel3'
                 }`}
               >
                 {tab.label}
@@ -424,15 +424,15 @@ export function BoxerStudioScreen({boxer, progress, onSave, onEnterRing}: BoxerS
           {activeTab === 'skills' && (
             <div className="space-y-4">
               {/* Discipline Filter Bar */}
-              <div className="flex flex-wrap items-center justify-between gap-3 border-2 border-[#10131A] bg-white px-4 py-3">
+              <div className="flex flex-wrap items-center justify-between gap-3 border border-line bg-panel px-4 py-3 rounded-lg">
                 <div className="flex flex-wrap items-center gap-1.5">
                   <button
                     type="button"
                     onClick={() => setBranchFilter('all')}
-                    className={`touch-btn min-h-[36px] whitespace-nowrap border-2 border-[#10131A] px-3 text-xs font-bold transition-colors ${
+                    className={`touch-btn min-h-[36px] whitespace-nowrap border border-line px-3 text-xs font-bold transition-colors rounded-lg ${
                       branchFilter === 'all'
-                        ? 'bg-[#DC2626] text-white'
-                        : 'bg-[#F4F1EA] text-[#10131A] hover:bg-[#E7E2D7]'
+                        ? 'bg-crimson text-white'
+                        : 'bg-panel2 text-cream hover:bg-panel3'
                     }`}
                   >
                     All Techniques
@@ -442,17 +442,17 @@ export function BoxerStudioScreen({boxer, progress, onSave, onEnterRing}: BoxerS
                       key={branch.id}
                       type="button"
                       onClick={() => setBranchFilter(branch.id)}
-                      className={`touch-btn min-h-[36px] whitespace-nowrap border-2 border-[#10131A] px-3 text-xs font-bold transition-colors ${
+                      className={`touch-btn min-h-[36px] whitespace-nowrap border border-line px-3 text-xs font-bold transition-colors rounded-lg ${
                         branchFilter === branch.id
-                          ? 'bg-[#10131A] text-white'
-                          : 'bg-[#F4F1EA] text-[#10131A] hover:bg-[#E7E2D7]'
+                          ? 'bg-cream text-ink'
+                          : 'bg-panel2 text-cream hover:bg-panel3'
                       }`}
                     >
                       {branch.label}
                     </button>
                   ))}
                 </div>
-                <p className="font-mono-num text-[11px] font-semibold text-[#525866]">
+                <p className="font-mono-num text-[11px] font-semibold text-mist">
                   Lv 1–3: 1 pt · Lv 4–5 Mastery: 2 pts
                 </p>
               </div>
@@ -470,32 +470,32 @@ export function BoxerStudioScreen({boxer, progress, onSave, onEnterRing}: BoxerS
                   return (
                     <article
                       key={def.id}
-                      className={`flex flex-col justify-between border-2 border-[#10131A] p-4 transition-colors manga-shadow-sm ${
+                      className={`flex flex-col justify-between border border-line p-4 transition-colors manga-shadow-sm rounded-lg ${
                         !unlocked
-                          ? 'bg-[#EBE7DD] text-[#525866]'
+                          ? 'bg-[#EBE7DD] text-mist'
                           : isMaxed
                             ? 'bg-[#FFFDF5]'
-                            : 'bg-white'
+                            : 'bg-panel'
                       }`}
                     >
                       <div>
                         {/* Card Header: Title + Unboxed Move Metadata */}
                         <div className="flex items-start justify-between gap-3">
                           <div className="min-w-0">
-                            <p className="text-[11px] font-semibold text-[#525866]">
+                            <p className="text-[11px] font-semibold text-mist">
                               {def.moveTag} · {def.inputHint}
                             </p>
-                            <h3 className="mt-0.5 font-display text-2xl font-black leading-none text-[#10131A]">
+                            <h3 className="mt-0.5 font-display text-2xl font-black leading-none text-cream">
                               {def.name}
                             </h3>
                           </div>
                           <span
                             className={`font-mono-num shrink-0 text-sm font-black ${
                               isMaxed
-                                ? 'text-[#B45309]'
+                                ? 'text-brass'
                                 : rank > 0
-                                  ? 'text-[#DC2626]'
-                                  : 'text-[#525866]'
+                                  ? 'text-ember'
+                                  : 'text-mist'
                             }`}
                           >
                             Lv {rank}/{MAX_SKILL_RANK}
@@ -513,38 +513,38 @@ export function BoxerStudioScreen({boxer, progress, onSave, onEnterRing}: BoxerS
                             return (
                               <div
                                 key={seg}
-                                className={`h-2 border border-[#10131A] transition-colors ${
+                                className={`h-2 border border-line transition-colors rounded-lg ${
                                   filled
                                     ? isMasterySeg
-                                      ? 'bg-[#F59E0B]'
-                                      : 'bg-[#DC2626]'
-                                    : 'bg-[#F4F1EA]'
+                                      ? 'bg-brass'
+                                      : 'bg-crimson'
+                                    : 'bg-panel2'
                                 }`}
                               />
                             );
                           })}
                         </div>
 
-                        <p className="mt-2.5 text-xs leading-relaxed text-[#232836]">
+                        <p className="mt-2.5 text-xs leading-relaxed text-cream/85">
                           {def.summary}
                         </p>
 
                         {/* Current Quantitative Scaling */}
-                        <p className="mt-2 font-mono-num text-[11px] font-bold text-[#10131A]">
+                        <p className="mt-2 font-mono-num text-[11px] font-bold text-cream">
                           {def.perRankLine(rank)}
                         </p>
 
                         {/* Prerequisite Lock Notice */}
                         {!unlocked && def.prereq && (
-                          <p className="mt-2.5 inline-flex items-center gap-1.5 text-xs font-bold text-[#B91C1C]">
+                          <p className="mt-2.5 inline-flex items-center gap-1.5 text-xs font-bold text-ember">
                             <Lock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                             <span>{def.prereq.label}</span>
                           </p>
                         )}
 
                         {/* Lv 3 & Lv 5 Mastery Milestones */}
-                        <div className="mt-3 space-y-2 border-t border-[#10131A]/15 pt-2.5 text-[11px]">
-                          <div className={rank >= 3 ? 'text-[#10131A]' : 'text-[#525866]'}>
+                        <div className="mt-3 space-y-2 border-t border-line/60 pt-2.5 text-[11px]">
+                          <div className={rank >= 3 ? 'text-cream' : 'text-mist'}>
                             <div className="flex items-center justify-between gap-2 font-bold">
                               <span>Lv 3 · {def.milestone3Name}</span>
                               <span className="font-mono-num">
@@ -554,7 +554,7 @@ export function BoxerStudioScreen({boxer, progress, onSave, onEnterRing}: BoxerS
                             <p className="mt-0.5 leading-snug">{def.milestone3Desc}</p>
                           </div>
 
-                          <div className={rank >= 5 ? 'text-[#10131A]' : 'text-[#525866]'}>
+                          <div className={rank >= 5 ? 'text-cream' : 'text-mist'}>
                             <div className="flex items-center justify-between gap-2 font-bold">
                               <span>Lv 5 · {def.milestone5Name}</span>
                               <span className="font-mono-num">
@@ -567,18 +567,18 @@ export function BoxerStudioScreen({boxer, progress, onSave, onEnterRing}: BoxerS
                       </div>
 
                       {/* Upgrade / Downgrade Footer Controls */}
-                      <div className="mt-4 flex items-center justify-between gap-2 border-t border-[#10131A]/15 pt-3">
+                      <div className="mt-4 flex items-center justify-between gap-2 border-t border-line/60 pt-3">
                         <button
                           type="button"
                           onClick={() => adjustSkill(def.id, -1)}
                           disabled={!canDowngrade}
                           aria-label={`Decrease ${def.name}`}
-                          className="touch-btn flex h-10 w-10 items-center justify-center border-2 border-[#10131A] bg-[#F4F1EA] text-[#10131A] hover:bg-[#E7E2D7] disabled:opacity-35"
+                          className="touch-btn flex h-10 w-10 items-center justify-center border border-line bg-panel2 text-cream hover:bg-panel3 disabled:opacity-35 rounded-lg"
                         >
                           <Minus className="h-4 w-4" />
                         </button>
 
-                        <span className="font-mono-num text-[11px] font-bold text-[#525866]">
+                        <span className="font-mono-num text-[11px] font-bold text-mist">
                           {isMaxed
                             ? 'MAX RANK'
                             : !unlocked
@@ -591,10 +591,10 @@ export function BoxerStudioScreen({boxer, progress, onSave, onEnterRing}: BoxerS
                           onClick={() => adjustSkill(def.id, 1)}
                           disabled={!canUpgrade}
                           aria-label={`Upgrade ${def.name}`}
-                          className={`touch-btn inline-flex min-h-[40px] items-center gap-1 whitespace-nowrap border-2 border-[#10131A] px-3 text-xs font-bold transition-colors disabled:opacity-35 ${
+                          className={`touch-btn inline-flex min-h-[40px] items-center gap-1 whitespace-nowrap border border-line px-3 text-xs font-bold transition-colors disabled:opacity-35 rounded-lg ${
                             rank >= 3 && !isMaxed
-                              ? 'bg-[#F59E0B] text-[#10131A] hover:bg-[#D97706]'
-                              : 'bg-[#DC2626] text-white hover:bg-[#B91C1C]'
+                              ? 'bg-brass text-ink hover:bg-[#FFCB57]'
+                              : 'bg-crimson text-white hover:bg-[#E93A50]'
                           }`}
                         >
                           <Plus className="h-3.5 w-3.5" aria-hidden="true" />
@@ -610,18 +610,18 @@ export function BoxerStudioScreen({boxer, progress, onSave, onEnterRing}: BoxerS
 
           {/* TAB 2: CORE PHYSICAL ATTRIBUTES */}
           {activeTab === 'attributes' && (
-            <div className="border-2 border-[#10131A] bg-white p-5 manga-shadow">
-              <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-[#10131A]/15 pb-3">
+            <div className="border border-line bg-panel p-5 manga-shadow rounded-lg">
+              <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-line/60 pb-3">
                 <div>
-                  <h2 className="font-display text-3xl font-black leading-none text-[#10131A]">
+                  <h2 className="font-display text-3xl font-black leading-none text-cream">
                     Core Physical Attributes
                   </h2>
-                  <p className="mt-1 text-xs text-[#525866]">
+                  <p className="mt-1 text-xs text-mist">
                     Shared Skill Point pool · 1 point per attribute rank (base {BASE_STAT_VALUE}, max {MAX_STAT_VALUE}).
                   </p>
                 </div>
-                <span className="font-mono-num text-xs font-bold text-[#10131A]">
-                  Unspent: <strong className="text-[#DC2626]">{remaining}</strong>/{totalPool}
+                <span className="font-mono-num text-xs font-bold text-cream">
+                  Unspent: <strong className="text-ember">{remaining}</strong>/{totalPool}
                 </span>
               </div>
 
@@ -630,11 +630,11 @@ export function BoxerStudioScreen({boxer, progress, onSave, onEnterRing}: BoxerS
                   const value = draft.stats[key];
                   const barPct = Math.min(100, Math.round((value / MAX_STAT_VALUE) * 100));
                   return (
-                    <div key={key} className="border-2 border-[#10131A]/20 bg-[#FAF8F4] p-4">
+                    <div key={key} className="border border-line/20 bg-[#FAF8F4] p-4 rounded-lg">
                       <div className="flex items-center justify-between gap-2">
                         <div className="min-w-0">
-                          <span className="text-sm font-bold text-[#10131A]">{label}</span>
-                          <p className="mt-0.5 text-xs text-[#525866]">{hint}</p>
+                          <span className="text-sm font-bold text-cream">{label}</span>
+                          <p className="mt-0.5 text-xs text-mist">{hint}</p>
                         </div>
                         <div className="flex shrink-0 items-center gap-2">
                           <button
@@ -642,11 +642,11 @@ export function BoxerStudioScreen({boxer, progress, onSave, onEnterRing}: BoxerS
                             onClick={() => adjustStat(key, -1)}
                             disabled={value <= BASE_STAT_VALUE}
                             aria-label={`Decrease ${label}`}
-                            className="touch-btn flex h-9 w-9 items-center justify-center border-2 border-[#10131A] bg-white text-[#10131A] disabled:opacity-35"
+                            className="touch-btn flex h-9 w-9 items-center justify-center border border-line bg-panel text-cream disabled:opacity-35 rounded-lg"
                           >
                             <Minus className="h-4 w-4" />
                           </button>
-                          <span className="font-mono-num w-7 text-center text-sm font-bold text-[#10131A]">
+                          <span className="font-mono-num w-7 text-center text-sm font-bold text-cream">
                             {value}
                           </span>
                           <button
@@ -654,15 +654,15 @@ export function BoxerStudioScreen({boxer, progress, onSave, onEnterRing}: BoxerS
                             onClick={() => adjustStat(key, 1)}
                             disabled={value >= MAX_STAT_VALUE || remaining <= 0}
                             aria-label={`Increase ${label}`}
-                            className="touch-btn flex h-9 w-9 items-center justify-center border-2 border-[#10131A] bg-[#F59E0B] text-[#10131A] disabled:opacity-35"
+                            className="touch-btn flex h-9 w-9 items-center justify-center border border-line bg-brass text-ink disabled:opacity-35 rounded-lg"
                           >
                             <Plus className="h-4 w-4" />
                           </button>
                         </div>
                       </div>
-                      <div className="mt-3 h-2.5 w-full overflow-hidden border border-[#10131A] bg-white">
+                      <div className="mt-3 h-2.5 w-full overflow-hidden border border-line bg-panel rounded-lg">
                         <div
-                          className="h-full bg-[#DC2626] transition-[width] duration-200"
+                          className="h-full bg-crimson transition-[width] duration-200"
                           style={{width: `${barPct}%`}}
                         />
                       </div>
@@ -677,38 +677,38 @@ export function BoxerStudioScreen({boxer, progress, onSave, onEnterRing}: BoxerS
           {activeTab === 'look' && (
             <div className="space-y-6">
               {/* Identity */}
-              <div className="border-2 border-[#10131A] bg-white p-5 manga-shadow">
-                <h2 className="font-display text-3xl font-black text-[#10131A]">Ring Identity</h2>
+              <div className="border border-line bg-panel p-5 manga-shadow rounded-lg">
+                <h2 className="font-display text-3xl font-black text-cream">Ring Identity</h2>
                 <div className="mt-4 grid gap-4 sm:grid-cols-2">
                   <label className="block">
-                    <span className="text-xs font-bold text-[#525866]">Boxer Name</span>
+                    <span className="text-xs font-bold text-mist">Boxer Name</span>
                     <input
                       type="text"
                       maxLength={22}
                       value={draft.name}
                       onChange={(e) => updateField('name', e.target.value)}
-                      className="mt-1.5 min-h-[44px] w-full border-2 border-[#10131A] bg-[#F4F1EA] px-3 py-2 text-sm font-semibold text-[#10131A] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#DC2626]"
+                      className="mt-1.5 min-h-[44px] w-full border border-line bg-panel2 px-3 py-2 text-sm font-semibold text-cream focus:bg-panel focus:outline-none focus:ring-2 focus:ring-[#DC2626] rounded-lg"
                     />
                   </label>
                   <label className="block">
-                    <span className="text-xs font-bold text-[#525866]">Ring Nickname</span>
+                    <span className="text-xs font-bold text-mist">Ring Nickname</span>
                     <input
                       type="text"
                       maxLength={26}
                       value={draft.nickname}
                       onChange={(e) => updateField('nickname', e.target.value)}
-                      className="mt-1.5 min-h-[44px] w-full border-2 border-[#10131A] bg-[#F4F1EA] px-3 py-2 text-sm font-semibold text-[#10131A] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#DC2626]"
+                      className="mt-1.5 min-h-[44px] w-full border border-line bg-panel2 px-3 py-2 text-sm font-semibold text-cream focus:bg-panel focus:outline-none focus:ring-2 focus:ring-[#DC2626] rounded-lg"
                     />
                   </label>
                 </div>
               </div>
 
               {/* Look & Hair */}
-              <div className="border-2 border-[#10131A] bg-white p-5 manga-shadow">
-                <h2 className="font-display text-3xl font-black text-[#10131A]">Look &amp; Expression</h2>
+              <div className="border border-line bg-panel p-5 manga-shadow rounded-lg">
+                <h2 className="font-display text-3xl font-black text-cream">Look &amp; Expression</h2>
 
                 <div className="mt-4">
-                  <span className="text-xs font-bold text-[#525866]">Skin Tone</span>
+                  <span className="text-xs font-bold text-mist">Skin Tone</span>
                   <div className="mt-2 flex flex-wrap gap-2.5">
                     {SKIN_TONES.map((tone) => (
                       <button
@@ -716,7 +716,7 @@ export function BoxerStudioScreen({boxer, progress, onSave, onEnterRing}: BoxerS
                         type="button"
                         aria-label={`Select skin tone ${tone}`}
                         onClick={() => updateField('skinTone', tone)}
-                        className={`touch-btn h-11 w-11 border-2 border-[#10131A] transition-transform ${
+                        className={`touch-btn h-11 w-11 border border-line transition-transform rounded-lg ${
                           draft.skinTone === tone ? 'scale-110 ring-2 ring-[#DC2626] ring-offset-2' : ''
                         }`}
                         style={{backgroundColor: tone}}
@@ -726,17 +726,17 @@ export function BoxerStudioScreen({boxer, progress, onSave, onEnterRing}: BoxerS
                 </div>
 
                 <div className="mt-5">
-                  <span className="text-xs font-bold text-[#525866]">Hair Style</span>
+                  <span className="text-xs font-bold text-mist">Hair Style</span>
                   <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-3">
                     {HAIR_OPTIONS.map((opt) => (
                       <button
                         key={opt.id}
                         type="button"
                         onClick={() => updateField('hairStyle', opt.id)}
-                        className={`touch-btn min-h-[44px] border-2 border-[#10131A] px-3 py-2 text-xs font-bold transition-colors ${
+                        className={`touch-btn min-h-[44px] border border-line px-3 py-2 text-xs font-bold transition-colors rounded-lg ${
                           draft.hairStyle === opt.id
-                            ? 'bg-[#10131A] text-white'
-                            : 'bg-[#F4F1EA] text-[#10131A] hover:bg-[#E7E2D7]'
+                            ? 'bg-cream text-ink'
+                            : 'bg-panel2 text-cream hover:bg-panel3'
                         }`}
                       >
                         {opt.label}
@@ -747,7 +747,7 @@ export function BoxerStudioScreen({boxer, progress, onSave, onEnterRing}: BoxerS
 
                 <div className="mt-5 grid gap-5 sm:grid-cols-2">
                   <div>
-                    <span className="text-xs font-bold text-[#525866]">Hair Color</span>
+                    <span className="text-xs font-bold text-mist">Hair Color</span>
                     <div className="mt-2 flex flex-wrap gap-2">
                       {HAIR_COLORS.map((c) => (
                         <button
@@ -755,7 +755,7 @@ export function BoxerStudioScreen({boxer, progress, onSave, onEnterRing}: BoxerS
                           type="button"
                           aria-label={`Select hair color ${c}`}
                           onClick={() => updateField('hairColor', c)}
-                          className={`touch-btn h-10 w-10 border-2 border-[#10131A] ${
+                          className={`touch-btn h-10 w-10 border border-line rounded-lg ${
                             draft.hairColor === c ? 'ring-2 ring-[#DC2626] ring-offset-2' : ''
                           }`}
                           style={{backgroundColor: c}}
@@ -764,17 +764,17 @@ export function BoxerStudioScreen({boxer, progress, onSave, onEnterRing}: BoxerS
                     </div>
                   </div>
                   <div>
-                    <span className="text-xs font-bold text-[#525866]">Brow Expression</span>
+                    <span className="text-xs font-bold text-mist">Brow Expression</span>
                     <div className="mt-2 grid grid-cols-2 gap-2">
                       {BROW_OPTIONS.map((opt) => (
                         <button
                           key={opt.id}
                           type="button"
                           onClick={() => updateField('browStyle', opt.id)}
-                          className={`touch-btn min-h-[40px] border-2 border-[#10131A] px-2.5 text-xs font-bold ${
+                          className={`touch-btn min-h-[40px] border border-line px-2.5 text-xs font-bold rounded-lg ${
                             draft.browStyle === opt.id
-                              ? 'bg-[#10131A] text-white'
-                              : 'bg-[#F4F1EA] text-[#10131A]'
+                              ? 'bg-cream text-ink'
+                              : 'bg-panel2 text-cream'
                           }`}
                         >
                           {opt.label}
@@ -784,8 +784,8 @@ export function BoxerStudioScreen({boxer, progress, onSave, onEnterRing}: BoxerS
                   </div>
                 </div>
 
-                <div className="mt-5 flex flex-wrap items-center justify-between gap-4 border-t border-[#10131A]/12 pt-4">
-                  <label className="inline-flex cursor-pointer items-center gap-3 text-sm font-bold text-[#10131A]">
+                <div className="mt-5 flex flex-wrap items-center justify-between gap-4 border-t border-line/60 pt-4">
+                  <label className="inline-flex cursor-pointer items-center gap-3 text-sm font-bold text-cream">
                     <input
                       type="checkbox"
                       checked={draft.hasHeadband}
@@ -802,8 +802,8 @@ export function BoxerStudioScreen({boxer, progress, onSave, onEnterRing}: BoxerS
                           type="button"
                           aria-label={`Headband color ${c}`}
                           onClick={() => updateField('headbandColor', c)}
-                          className={`touch-btn h-8 w-8 border-2 border-[#10131A] ${
-                            draft.headbandColor === c ? 'ring-2 ring-[#10131A] ring-offset-2' : ''
+                          className={`touch-btn h-8 w-8 border border-line rounded-lg ${
+                            draft.headbandColor === c ? 'ring-2 ring-brass' : ''
                           }`}
                           style={{backgroundColor: c}}
                         />
@@ -814,29 +814,29 @@ export function BoxerStudioScreen({boxer, progress, onSave, onEnterRing}: BoxerS
               </div>
 
               {/* Gloves & Gear */}
-              <div className="border-2 border-[#10131A] bg-white p-5 manga-shadow">
-                <h2 className="font-display text-3xl font-black text-[#10131A]">
+              <div className="border border-line bg-panel p-5 manga-shadow rounded-lg">
+                <h2 className="font-display text-3xl font-black text-cream">
                   Gloves, Shorts &amp; Aura
                 </h2>
 
                 <div className="mt-4">
-                  <span className="text-xs font-bold text-[#525866]">Signature Glove Design</span>
+                  <span className="text-xs font-bold text-mist">Signature Glove Design</span>
                   <div className="mt-2 grid gap-2 sm:grid-cols-2">
                     {GLOVE_OPTIONS.map((g) => (
                       <button
                         key={g.id}
                         type="button"
                         onClick={() => updateField('gloveStyle', g.id, true)}
-                        className={`touch-btn flex min-h-[52px] flex-col items-start justify-center border-2 border-[#10131A] px-3.5 py-2 text-left transition-colors ${
+                        className={`touch-btn flex min-h-[52px] flex-col items-start justify-center border border-line px-3.5 py-2 text-left transition-colors rounded-lg ${
                           draft.gloveStyle === g.id
-                            ? 'bg-[#10131A] text-white'
-                            : 'bg-[#F4F1EA] text-[#10131A] hover:bg-[#E7E2D7]'
+                            ? 'bg-cream text-ink'
+                            : 'bg-panel2 text-cream hover:bg-panel3'
                         }`}
                       >
                         <span className="text-xs font-bold">{g.label}</span>
                         <span
                           className={`text-[11px] ${
-                            draft.gloveStyle === g.id ? 'text-white/75' : 'text-[#525866]'
+                            draft.gloveStyle === g.id ? 'text-white/75' : 'text-mist'
                           }`}
                         >
                           {g.desc}
@@ -848,7 +848,7 @@ export function BoxerStudioScreen({boxer, progress, onSave, onEnterRing}: BoxerS
 
                 <div className="mt-5 grid gap-5 sm:grid-cols-3">
                   <div>
-                    <span className="text-xs font-bold text-[#525866]">Glove Color</span>
+                    <span className="text-xs font-bold text-mist">Glove Color</span>
                     <div className="mt-2 flex flex-wrap gap-2">
                       {ACCENT_COLORS.map((c) => (
                         <button
@@ -856,7 +856,7 @@ export function BoxerStudioScreen({boxer, progress, onSave, onEnterRing}: BoxerS
                           type="button"
                           aria-label={`Glove color ${c}`}
                           onClick={() => updateField('gloveColor', c, true)}
-                          className={`touch-btn h-9 w-9 border-2 border-[#10131A] ${
+                          className={`touch-btn h-9 w-9 border border-line rounded-lg ${
                             draft.gloveColor === c ? 'ring-2 ring-[#DC2626] ring-offset-2' : ''
                           }`}
                           style={{backgroundColor: c}}
@@ -865,7 +865,7 @@ export function BoxerStudioScreen({boxer, progress, onSave, onEnterRing}: BoxerS
                     </div>
                   </div>
                   <div>
-                    <span className="text-xs font-bold text-[#525866]">Shorts Trim</span>
+                    <span className="text-xs font-bold text-mist">Shorts Trim</span>
                     <div className="mt-2 flex flex-wrap gap-2">
                       {ACCENT_COLORS.map((c) => (
                         <button
@@ -873,7 +873,7 @@ export function BoxerStudioScreen({boxer, progress, onSave, onEnterRing}: BoxerS
                           type="button"
                           aria-label={`Shorts trim ${c}`}
                           onClick={() => updateField('shortsTrim', c)}
-                          className={`touch-btn h-9 w-9 border-2 border-[#10131A] ${
+                          className={`touch-btn h-9 w-9 border border-line rounded-lg ${
                             draft.shortsTrim === c ? 'ring-2 ring-[#DC2626] ring-offset-2' : ''
                           }`}
                           style={{backgroundColor: c}}
@@ -882,7 +882,7 @@ export function BoxerStudioScreen({boxer, progress, onSave, onEnterRing}: BoxerS
                     </div>
                   </div>
                   <div>
-                    <span className="text-xs font-bold text-[#525866]">Swoosh Aura</span>
+                    <span className="text-xs font-bold text-mist">Swoosh Aura</span>
                     <div className="mt-2 flex flex-wrap gap-2">
                       {ACCENT_COLORS.map((c) => (
                         <button
@@ -890,7 +890,7 @@ export function BoxerStudioScreen({boxer, progress, onSave, onEnterRing}: BoxerS
                           type="button"
                           aria-label={`Aura color ${c}`}
                           onClick={() => updateField('auraColor', c, true)}
-                          className={`touch-btn h-9 w-9 border-2 border-[#10131A] ${
+                          className={`touch-btn h-9 w-9 border border-line rounded-lg ${
                             draft.auraColor === c ? 'ring-2 ring-[#DC2626] ring-offset-2' : ''
                           }`}
                           style={{backgroundColor: c}}
@@ -901,17 +901,17 @@ export function BoxerStudioScreen({boxer, progress, onSave, onEnterRing}: BoxerS
                 </div>
 
                 <div className="mt-5">
-                  <span className="text-xs font-bold text-[#525866]">Shorts Pattern</span>
+                  <span className="text-xs font-bold text-mist">Shorts Pattern</span>
                   <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4">
                     {SHORTS_OPTIONS.map((opt) => (
                       <button
                         key={opt.id}
                         type="button"
                         onClick={() => updateField('shortsStyle', opt.id)}
-                        className={`touch-btn min-h-[42px] border-2 border-[#10131A] px-3 text-xs font-bold ${
+                        className={`touch-btn min-h-[42px] border border-line px-3 text-xs font-bold rounded-lg ${
                           draft.shortsStyle === opt.id
-                            ? 'bg-[#10131A] text-white'
-                            : 'bg-[#F4F1EA] text-[#10131A]'
+                            ? 'bg-cream text-ink'
+                            : 'bg-panel2 text-cream'
                         }`}
                       >
                         {opt.label}

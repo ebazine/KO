@@ -295,6 +295,11 @@ export interface HudSnapshot {
   roundBreakDurationSec?: number;
   cornerAdvice?: string | null;
   lastRoundCard?: {round: number; hero: number; boss: number} | null;
+  introActive?: boolean;
+  /** 0–1: how well he knows what is coming. */
+  bossRead?: number;
+  /** 0–1: how much evading he has left. */
+  bossLegs?: number;
   ceremonyActive?: boolean;
   ceremonyIsDecision?: boolean;
   ceremonyTimeLeft?: number;

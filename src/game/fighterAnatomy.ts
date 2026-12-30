@@ -768,7 +768,80 @@ export function drawSculptedBossLegs(
   ctx.stroke();
 }
 
-/** Sculpted Capcom/Hajime no Ippo foreground Hero back-view torso & satin trunks! */
+/** Sculpted foreground Hero back-view torso & satin trunks! */
+/** Legs, socks and boots for the full front view. Ground sits about 78 units below the shorts. */
+export function drawHeroLegs(
+  ctx: CanvasRenderingContext2D,
+  boxer: BoxerProfile,
+  skin: string,
+  lighting: StageLightingPalette,
+) {
+  [-25, 25].forEach((lx, idx) => {
+    const dir = idx === 0 ? -1 : 1;
+    const g = ctx.createLinearGradient(lx - 18, 0, lx + 18, 0);
+    g.addColorStop(0, mixHex(skin, 1.2));
+    g.addColorStop(0.5, skin);
+    g.addColorStop(1, mixHex(skin, 0.62));
+    ctx.fillStyle = g;
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.moveTo(lx - 19, -8);
+    ctx.bezierCurveTo(lx - 21, 14, lx - 14, 22, lx - 15 + dir * 2, 32);
+    ctx.bezierCurveTo(lx - 19 + dir * 3, 42, lx - 13 + dir * 3, 56, lx - 11 + dir * 3, 62);
+    ctx.lineTo(lx + 11 + dir * 3, 62);
+    ctx.bezierCurveTo(lx + 13 + dir * 3, 56, lx + 19 + dir * 3, 42, lx + 15 + dir * 2, 32);
+    ctx.bezierCurveTo(lx + 14, 22, lx + 21, 14, lx + 19, -8);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    // Kneecap and calf
+    ctx.strokeStyle = 'rgba(11, 13, 18, 0.4)';
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.arc(lx + dir, 24, 7, 0.2, Math.PI - 0.2);
+    ctx.moveTo(lx + dir * 11, 36);
+    ctx.quadraticCurveTo(lx + dir * 13, 46, lx + dir * 7, 54);
+    ctx.stroke();
+    ctx.strokeStyle = idx === 0 ? lighting.rimLeft : lighting.rimRight;
+    ctx.lineWidth = 2.8;
+    ctx.beginPath();
+    ctx.moveTo(lx + dir * 16, 0);
+    ctx.quadraticCurveTo(lx + dir * 18, 16, lx + dir * 14, 28);
+    ctx.stroke();
+    // High-top boot
+    const bx = lx + dir * 3;
+    const bg = ctx.createLinearGradient(bx - 16, 46, bx + 18, 84);
+    bg.addColorStop(0, mixHex(boxer.gloveColor, 1.3));
+    bg.addColorStop(0.5, boxer.gloveColor);
+    bg.addColorStop(1, mixHex(boxer.gloveColor, 0.5));
+    ctx.fillStyle = bg;
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 4.8;
+    ctx.beginPath();
+    ctx.moveTo(bx - 14, 46);
+    ctx.lineTo(bx + 14, 46);
+    ctx.lineTo(bx + 14 + (dir > 0 ? 9 : 0), 72);
+    ctx.quadraticCurveTo(bx + 16 + (dir > 0 ? 12 : 0), 84, bx + 6, 84);
+    ctx.lineTo(bx - 6, 84);
+    ctx.quadraticCurveTo(bx - 16 - (dir < 0 ? 12 : 0), 84, bx - 14 - (dir < 0 ? 9 : 0), 72);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#F8FAFC';
+    ctx.fillRect(bx - 15, 42, 30, 7);
+    ctx.strokeRect(bx - 15, 42, 30, 7);
+    ctx.strokeStyle = '#F8FAFC';
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    for (let l = 0; l < 3; l++) {
+      ctx.moveTo(bx - 7, 55 + l * 7);
+      ctx.lineTo(bx + 7, 58 + l * 7);
+    }
+    ctx.stroke();
+  });
+}
+
 export function drawSculptedHeroTorsoAndShorts(
   ctx: CanvasRenderingContext2D,
   boxer: BoxerProfile,

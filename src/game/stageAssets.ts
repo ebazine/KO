@@ -1,3 +1,7 @@
+import ringBgBasementGymUrl from '../assets/images/ring_bg_basement_gym_1797968186730.jpg';
+import ringBgMetroArenaUrl from '../assets/images/ring_bg_metro_arena_1797968187661.jpg';
+import ringBgNationalStadiumUrl from '../assets/images/ring_bg_national_stadium_1797968189623.jpg';
+import ringBgWorldColosseumUrl from '../assets/images/ring_bg_world_colosseum_1797968189928.jpg';
 import type {StageId} from './types';
 
 export interface StageLightingPalette {
@@ -12,13 +16,13 @@ export interface StageLightingPalette {
 }
 
 const STAGE_BACKDROP_URLS: Record<StageId, string> = {
-  block: '/src/assets/images/ring_bg_basement_gym_1797968186730.jpg',
-  subsector: '/src/assets/images/ring_bg_basement_gym_1797968186730.jpg',
-  district: '/src/assets/images/ring_bg_metro_arena_1797968187661.jpg',
-  state: '/src/assets/images/ring_bg_metro_arena_1797968187661.jpg',
-  country: '/src/assets/images/ring_bg_national_stadium_1797968189623.jpg',
-  regional: '/src/assets/images/ring_bg_national_stadium_1797968189623.jpg',
-  world: '/src/assets/images/ring_bg_world_colosseum_1797968189928.jpg',
+  block: ringBgBasementGymUrl,
+  subsector: ringBgBasementGymUrl,
+  district: ringBgMetroArenaUrl,
+  state: ringBgMetroArenaUrl,
+  country: ringBgNationalStadiumUrl,
+  regional: ringBgNationalStadiumUrl,
+  world: ringBgWorldColosseumUrl,
 };
 
 const imageCache = new Map<string, HTMLImageElement>();

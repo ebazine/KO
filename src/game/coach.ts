@@ -1,7 +1,8 @@
+import coachMacPortraitUrl from '../assets/images/coach_mac_portrait_1797955148023.jpg';
 import type {FightStyleProfile} from './styles';
 import type {BoxerProfile, FightResult, Opponent, PlayerProgress} from './types';
 
-export const COACH_PORTRAIT_URL = '/src/assets/images/coach_mac_portrait_1797955148023.jpg';
+export const COACH_PORTRAIT_URL = coachMacPortraitUrl;
 export const COACH_NAME = 'Coach Mac';
 export const COACH_ROLE = 'Head Trainer';
 

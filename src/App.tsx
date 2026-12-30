@@ -3,7 +3,8 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import {useEffect, useState} from 'react';
+import {Dumbbell, House, ShoppingBag, Swords, Trophy, UserRound} from 'lucide-react';
+import {useEffect, useMemo, useState} from 'react';
 import {BoxerStudioScreen} from './components/BoxerStudioScreen';
 import {CircuitSelectScreen} from './components/CircuitSelectScreen';
 import {FightArena} from './components/FightArena';
@@ -62,10 +63,16 @@ export default function App() {
   const [activeOpponent, setActiveOpponent] = useState<Opponent>(() => OPPONENTS[0]);
   const [lastResult, setLastResult] = useState<FightResult | null>(null);
   const [fightInstanceId, setFightInstanceId] = useState(1);
+  const [shortIntro, setShortIntro] = useState(false);
 
   useEffect(() => {
     preloadStageBackdrops();
   }, []);
+
+  // Every screen opens at the top
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, [screen]);
 
   useEffect(() => {
     soundEngine.setMuted(progress.muted);
@@ -79,7 +86,7 @@ export default function App() {
   );
   const currentCash = typeof progress.cash === 'number' ? progress.cash : STARTING_CASH;
   const equippedGear: EquippedGear = progress.equippedGear ?? DEFAULT_EQUIPPED_GEAR;
-  const activeBoxer: BoxerProfile = {...boxer, equippedGear};
+  const activeBoxer = useMemo<BoxerProfile>(() => ({...boxer, equippedGear}), [boxer, equippedGear]);
 
   const applyGearSelection = (prevEq: EquippedGear, item: GearItem): EquippedGear => {
     if (item.category === 'gloves') return {...prevEq, gloves: item.id};
@@ -130,17 +137,17 @@ export default function App() {
     setScreen('INTRO');
   };
 
-  const handleQuickFight = () => {
-    const nextUndefeated = OPPONENTS.find(
-      (o) =>
-        isStageUnlocked(o.stage, progress, getOpponentIdsForStage) &&
-        (progress.records[o.id]?.wins ?? 0) === 0,
-    );
-    const fallbackStage = isStageUnlocked(selectedStage, progress, getOpponentIdsForStage)
-      ? selectedStage
-      : 'block';
-    handleChallengeOpponent(nextUndefeated ?? getOpponentsByCircuit(fallbackStage)[0]);
-  };
+  const nextUndefeated = OPPONENTS.find(
+    (o) =>
+      isStageUnlocked(o.stage, progress, getOpponentIdsForStage) &&
+      (progress.records[o.id]?.wins ?? 0) === 0,
+  );
+  const fallbackStage = isStageUnlocked(selectedStage, progress, getOpponentIdsForStage)
+    ? selectedStage
+    : 'block';
+  const nextOpponent = nextUndefeated ?? getOpponentsByCircuit(fallbackStage)[0];
+
+  const handleQuickFight = () => handleChallengeOpponent(nextOpponent);
 
   const handleFightFinish = (result: FightResult) => {
     const outcome = applyFightResult(progress, result);
@@ -233,6 +240,22 @@ export default function App() {
     setSelectedStage('block');
   };
 
+  if (import.meta.env.DEV) {
+    (window as unknown as Record<string, unknown>).__koApp = {
+      fight: (id: string, tier: DifficultyTier) => {
+        handleChangeDifficulty(tier);
+        setActiveOpponent(getOpponentById(id));
+        setFightInstanceId((n) => n + 1);
+        setScreen('FIGHT');
+      },
+      go: (next: ScreenId, id?: string) => {
+        if (id) setActiveOpponent(getOpponentById(id));
+        setScreen(next);
+      },
+      result: handleFightFinish,
+    };
+  }
+
   if (screen === 'FIGHT') {
     return (
       <FightArena
@@ -244,6 +267,8 @@ export default function App() {
         reducedMotion={progress.reducedMotion}
         scoutEntry={progress.scoutNotes?.[activeOpponent.id] ?? null}
         onSaveScoutEntry={handleSaveScoutEntry}
+        heroRecord={`${progress.totalWins}–${progress.totalLosses}`}
+        shortIntro={shortIntro}
         onToggleMute={handleToggleMute}
         onExit={() => setScreen('CIRCUITS')}
         onFinish={handleFightFinish}
@@ -251,122 +276,82 @@ export default function App() {
     );
   }
 
+  const tabs: {id: ScreenId; label: string; icon: typeof House; badge?: string}[] = [
+    {id: 'TITLE', label: 'Home', icon: House},
+    {id: 'CIRCUITS', label: 'Fights', icon: Swords},
+    {id: 'TRAINING', label: 'Gym', icon: Dumbbell},
+    {id: 'STUDIO', label: 'Boxer', icon: UserRound, badge: unspentPoints > 0 ? `+${unspentPoints}` : undefined},
+    {id: 'SHOP', label: 'Shop', icon: ShoppingBag},
+    {id: 'RECORDS', label: 'Record', icon: Trophy},
+  ];
+
   return (
-    <div className="min-h-dvh bg-[#F4F1EA] manga-halftone text-[#10131A]">
-      {/* Strict 3-Zone Top Navigation Bar */}
-      <header className="sticky top-0 z-30 border-b-2 border-[#10131A] bg-[#F4F1EA]/95 backdrop-blur-sm">
-        <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-8 px-4 sm:px-6 lg:px-8">
+    <div className="house min-h-dvh pb-[76px] text-cream md:pb-0">
+      <header className="pt-safe sticky top-0 z-30 bg-night/85 backdrop-blur-md">
+        <div className="mx-auto flex h-14 max-w-7xl items-center gap-6 px-4 sm:px-6 lg:px-8">
           <button
             type="button"
             onClick={() => setScreen('TITLE')}
-            className="font-display text-2xl font-black tracking-tight text-[#10131A] whitespace-nowrap shrink-0 sm:text-3xl"
+            className="print-red shrink-0 whitespace-nowrap font-display text-[27px] font-black leading-none"
           >
             IRON INK KO
           </button>
-
-          <nav
-            aria-label="Primary navigation"
-            className="hidden items-center gap-6 text-sm font-semibold text-[#525866] md:flex"
-          >
-            <button
-              type="button"
-              onClick={() => setScreen('TITLE')}
-              className={`whitespace-nowrap shrink-0 transition-colors hover:text-[#10131A] ${
-                screen === 'TITLE' ? 'text-[#10131A] underline decoration-[#DC2626] decoration-2 underline-offset-4' : ''
-              }`}
-            >
-              Home
-            </button>
-            <button
-              type="button"
-              onClick={() => setScreen('CIRCUITS')}
-              className={`whitespace-nowrap shrink-0 transition-colors hover:text-[#10131A] ${
-                screen === 'CIRCUITS' ? 'text-[#10131A] underline decoration-[#DC2626] decoration-2 underline-offset-4' : ''
-              }`}
-            >
-              Journey
-            </button>
-            <button
-              type="button"
-              onClick={() => setScreen('TRAINING')}
-              className={`whitespace-nowrap shrink-0 transition-colors hover:text-[#10131A] ${
-                screen === 'TRAINING' ? 'text-[#10131A] underline decoration-[#DC2626] decoration-2 underline-offset-4' : ''
-              }`}
-            >
-              Training
-            </button>
-            <button
-              type="button"
-              onClick={() => setScreen('SHOP')}
-              className={`whitespace-nowrap shrink-0 transition-colors hover:text-[#10131A] ${
-                screen === 'SHOP' ? 'text-[#10131A] underline decoration-[#DC2626] decoration-2 underline-offset-4' : ''
-              }`}
-            >
-              Shop ({formatCash(currentCash)})
-            </button>
-            <button
-              type="button"
-              onClick={() => setScreen('STUDIO')}
-              className={`whitespace-nowrap shrink-0 transition-colors hover:text-[#10131A] ${
-                screen === 'STUDIO' ? 'text-[#10131A] underline decoration-[#DC2626] decoration-2 underline-offset-4' : ''
-              }`}
-            >
-              {unspentPoints > 0 ? `Studio (+${unspentPoints})` : 'Studio'}
-            </button>
-            <button
-              type="button"
-              onClick={() => setScreen('RECORDS')}
-              className={`whitespace-nowrap shrink-0 transition-colors hover:text-[#10131A] ${
-                screen === 'RECORDS' ? 'text-[#10131A] underline decoration-[#DC2626] decoration-2 underline-offset-4' : ''
-              }`}
-            >
-              Records
-            </button>
+          <nav aria-label="Main" className="hidden flex-1 items-center gap-1 md:flex">
+            {tabs.map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                aria-current={screen === tab.id ? 'page' : undefined}
+                onClick={() => setScreen(tab.id)}
+                className={`rounded-lg px-3 py-2 text-sm font-semibold ${
+                  screen === tab.id ? 'bg-panel3 text-cream' : 'text-mist hover:text-cream'
+                }`}
+              >
+                {tab.label}
+                {tab.badge && <span className="ml-1.5 font-bold text-brass">{tab.badge}</span>}
+              </button>
+            ))}
           </nav>
-
-          <button
-            type="button"
-            onClick={handleQuickFight}
-            className="touch-btn inline-flex min-h-[40px] items-center whitespace-nowrap shrink-0 border-2 border-[#10131A] bg-[#DC2626] px-4 py-1.5 text-xs font-bold text-white manga-shadow-sm transition-transform hover:-translate-y-0.5 hover:bg-[#B91C1C]"
-          >
-            Next Bout
-          </button>
+          <span className="ml-auto font-display text-xl font-extrabold text-brass" aria-label="Fight purse">
+            {formatCash(currentCash)}
+          </span>
         </div>
-
-        {/* Compact Mobile Sub-nav */}
-        <nav
-          aria-label="Mobile navigation"
-          className="grid grid-cols-6 border-t border-[#10131A]/15 bg-white text-[10px] font-bold md:hidden"
-        >
-          {(
-            [
-              ['TITLE', 'Home'],
-              ['CIRCUITS', 'Journey'],
-              ['TRAINING', 'Gym'],
-              ['SHOP', 'Shop'],
-              ['STUDIO', unspentPoints > 0 ? `Stat+${unspentPoints}` : 'Studio'],
-              ['RECORDS', 'Stats'],
-            ] as [ScreenId, string][]
-          ).map(([id, label]) => (
-            <button
-              key={id}
-              type="button"
-              onClick={() => setScreen(id)}
-              className={`touch-btn min-h-[42px] whitespace-nowrap transition-colors ${
-                screen === id ? 'bg-[#10131A] text-white' : 'text-[#525866]'
-              }`}
-            >
-              {label}
-            </button>
-          ))}
-        </nav>
       </header>
 
-      <main className="animate-manga-pop">
+      <nav
+        aria-label="Mobile navigation"
+        className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-6 bg-[#101934]/95 pb-[env(safe-area-inset-bottom,0px)] shadow-[0_-1px_0_rgba(255,255,255,0.1),0_-12px_24px_rgba(0,0,0,0.45)] backdrop-blur-md md:hidden"
+      >
+        {tabs.map((tab) => {
+          const active = screen === tab.id;
+          const Icon = tab.icon;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              aria-current={active ? 'page' : undefined}
+              onClick={() => setScreen(tab.id)}
+              className={`touch-btn relative flex min-h-[60px] flex-col items-center justify-center gap-1 text-[11px] font-bold ${
+                active ? 'text-cream' : 'text-mist'
+              }`}
+            >
+              {active && <span className="absolute inset-x-3 top-0 h-[3px] rounded-b bg-crimson" />}
+              <Icon className={`h-[22px] w-[22px] ${active ? 'text-ember' : ''}`} strokeWidth={2.2} aria-hidden="true" />
+              {tab.label}
+              {tab.badge && (
+                <span className="absolute right-1.5 top-1.5 rounded-full bg-brass px-1.5 text-[10px] font-extrabold text-ink">{tab.badge}</span>
+              )}
+            </button>
+          );
+        })}
+      </nav>
+
+      <main>
         {screen === 'TITLE' && (
           <TitleScreen
-            boxer={boxer}
+            boxer={activeBoxer}
             progress={progress}
+            nextOpponent={nextOpponent}
             onStartQuickFight={handleQuickFight}
             onSelectCircuit={(sid) => {
               setSelectedStage(sid);
@@ -437,11 +422,13 @@ export default function App() {
           <IntroSplash
             boxer={activeBoxer}
             opponent={activeOpponent}
+            heroRecord={`${progress.totalWins}–${progress.totalLosses}`}
             difficultyTier={progress.difficultyTier}
             scoutEntry={progress.scoutNotes?.[activeOpponent.id] ?? null}
             onSaveScoutEntry={handleSaveScoutEntry}
             onChangeDifficulty={handleChangeDifficulty}
             onStartFight={() => {
+              setShortIntro(false);
               setFightInstanceId((n) => n + 1);
               setScreen('FIGHT');
             }}
@@ -457,6 +444,7 @@ export default function App() {
             scoutEntry={progress.scoutNotes?.[lastResult.opponentId] ?? null}
             onSaveScoutEntry={handleSaveScoutEntry}
             onRematch={() => {
+              setShortIntro(true);
               setFightInstanceId((n) => n + 1);
               setScreen('FIGHT');
             }}

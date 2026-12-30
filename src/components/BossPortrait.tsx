@@ -1,4 +1,5 @@
 import {useEffect, useRef} from 'react';
+import {drawLit} from '../game/lighting';
 import {drawBossCharacter, drawHeroBackView, type RenderState} from '../game/renderer';
 import type {BoxerProfile, Opponent} from '../game/types';
 
@@ -52,40 +53,32 @@ export function BossPortrait({
     canvas.height = h * dpr;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-    // Stylized goofy manga card background
-    const bg = ctx.createRadialGradient(w * 0.5, h * 0.45, 16, w * 0.5, h * 0.45, 140);
-    bg.addColorStop(0, opponent.accentColor + '88');
-    bg.addColorStop(0.65, '#1D2433');
-    bg.addColorStop(1, '#10131A');
-    ctx.fillStyle = bg;
+    // Blue corner, lit from above in his own colour
+    const wall = ctx.createLinearGradient(0, 0, 0, h);
+    wall.addColorStop(0, '#24407F');
+    wall.addColorStop(0.7, '#131D3C');
+    wall.addColorStop(1, '#0C1226');
+    ctx.fillStyle = wall;
     ctx.fillRect(0, 0, w, h);
-
-    // Comic halftone dots behind portrait
-    ctx.fillStyle = 'rgba(255,255,255,0.09)';
-    for (let hy = 10; hy < h; hy += 14) {
-      for (let hx = ((hy / 14) % 2) * 7; hx < w; hx += 14) {
-        ctx.beginPath();
-        ctx.arc(hx, hy, 2, 0, Math.PI * 2);
-        ctx.fill();
-      }
-    }
-
-    // Punchy manga speed rays
     ctx.save();
-    ctx.translate(w * 0.5, h * 0.48);
-    ctx.fillStyle = 'rgba(255,255,255,0.12)';
-    for (let i = 0; i < 16; i++) {
-      const a = (i / 16) * Math.PI * 2;
+    ctx.globalCompositeOperation = 'lighter';
+    [0.12, 0.5, 0.88].forEach((x, i) => {
+      const beam = ctx.createLinearGradient(w * x, 0, w * 0.5, h);
+      beam.addColorStop(0, i === 1 ? 'rgba(255, 255, 255, 0.34)' : opponent.accentColor + '66');
+      beam.addColorStop(1, opponent.accentColor + '00');
+      ctx.fillStyle = beam;
       ctx.beginPath();
-      ctx.moveTo(Math.cos(a) * 46, Math.sin(a) * 46);
-      ctx.lineTo(Math.cos(a - 0.06) * 150, Math.sin(a - 0.06) * 150);
-      ctx.lineTo(Math.cos(a + 0.06) * 150, Math.sin(a + 0.06) * 150);
-      ctx.closePath();
+      ctx.moveTo(w * x - 3, 0);
+      ctx.lineTo(w * x + 3, 0);
+      ctx.lineTo(w * (x * 0.4 + 0.3) + 52, h);
+      ctx.lineTo(w * (x * 0.4 + 0.3) - 52, h);
       ctx.fill();
-    }
+    });
     ctx.restore();
 
-    drawBossCharacter(ctx, w * 0.5, h * 1.18, 0.79 / opponent.scale, opponent, makeStaticRenderState(0.4), true);
+    drawLit(ctx, 'portrait', {rimLeft: 'rgba(150, 196, 255, 0.95)', rimRight: 'rgba(255, 206, 130, 0.85)', rim: 2.2}, (c) =>
+      drawBossCharacter(c, w * 0.5, h * 1.18, 0.79 / opponent.scale, opponent, makeStaticRenderState(0.4), true),
+    );
   }, [opponent]);
 
   return (
@@ -95,6 +88,31 @@ export function BossPortrait({
       className={`block h-full w-full object-cover ${className}`}
     />
   );
+}
+
+/** Still head-and-gloves portrait of the player. */
+export function HeroBust({boxer, pose = 'IDLE'}: {boxer: BoxerProfile; pose?: RenderState['heroPose']}) {
+  const ref = useRef<HTMLCanvasElement | null>(null);
+
+  useEffect(() => {
+    const canvas = ref.current;
+    const ctx = canvas?.getContext('2d');
+    if (!canvas || !ctx) return;
+    const w = 220;
+    const h = 210;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = w * dpr;
+    canvas.height = h * dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const bg = ctx.createRadialGradient(w * 0.5, h * 0.4, 10, w * 0.5, h * 0.45, 150);
+    bg.addColorStop(0, '#B8324A');
+    bg.addColorStop(1, '#2A0D1C');
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, w, h);
+    drawHeroBackView(ctx, w, h * 1.28, 1.14, boxer, {...makeStaticRenderState(0.4), heroPose: pose, raise: 1}, true);
+  }, [boxer, pose]);
+
+  return <canvas ref={ref} aria-label={`${boxer.name} portrait`} className="block h-full w-full object-cover" />;
 }
 
 export function HeroPreviewCanvas({
@@ -155,40 +173,49 @@ export function HeroPreviewCanvas({
 
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-      // Manga paper aura card backdrop with comic halftone dots
-      ctx.fillStyle = '#F4F1EA';
+      // Red corner, lit from above
+      const wall = ctx.createLinearGradient(0, 0, 0, h);
+      wall.addColorStop(0, '#5A1730');
+      wall.addColorStop(0.62, '#1B1330');
+      wall.addColorStop(1, '#0C1226');
+      ctx.fillStyle = wall;
       ctx.fillRect(0, 0, w, h);
-
-      ctx.fillStyle = 'rgba(16,19,26,0.06)';
-      for (let hy = 8; hy < h; hy += 14) {
-        for (let hx = ((hy / 14) % 2) * 7; hx < w; hx += 14) {
-          ctx.beginPath();
-          ctx.arc(hx, hy, 1.8, 0, Math.PI * 2);
-          ctx.fill();
-        }
-      }
-
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      [0.18, 0.5, 0.82].forEach((x, i) => {
+        const aim = w * 0.5 + Math.sin(t * 0.6 + i * 2) * 40;
+        const beam = ctx.createLinearGradient(w * x, 0, aim, h);
+        beam.addColorStop(0, i === 1 ? 'rgba(255, 236, 200, 0.4)' : 'rgba(255, 110, 120, 0.3)');
+        beam.addColorStop(1, 'rgba(255, 236, 200, 0)');
+        ctx.fillStyle = beam;
+        ctx.beginPath();
+        ctx.moveTo(w * x - 4, 0);
+        ctx.lineTo(w * x + 4, 0);
+        ctx.lineTo(aim + 74, h);
+        ctx.lineTo(aim - 74, h);
+        ctx.fill();
+      });
+      ctx.restore();
       const glow = ctx.createRadialGradient(w * 0.5, h * 0.52, 18, w * 0.5, h * 0.52, 160);
-      glow.addColorStop(0, boxer.auraColor + '55');
-      glow.addColorStop(1, 'rgba(244,241,234,0)');
+      glow.addColorStop(0, boxer.auraColor + '66');
+      glow.addColorStop(1, boxer.auraColor + '00');
       ctx.fillStyle = glow;
       ctx.fillRect(0, 0, w, h);
-
-      // Dynamic ink speed burst behind hero
-      ctx.save();
-      ctx.translate(w * 0.5, h * 0.52);
-      const lines = active ? 26 : 14;
-      for (let i = 0; i < lines; i++) {
-        const a = (i / lines) * Math.PI * 2 + (active ? 0.08 : t * 0.15);
-        ctx.fillStyle = active ? boxer.auraColor : 'rgba(16,19,26,0.09)';
-        ctx.beginPath();
-        ctx.moveTo(Math.cos(a) * (active ? 50 : 72), Math.sin(a) * (active ? 50 : 72));
-        ctx.lineTo(Math.cos(a - 0.045) * 185, Math.sin(a - 0.045) * 185);
-        ctx.lineTo(Math.cos(a + 0.045) * 185, Math.sin(a + 0.045) * 185);
-        ctx.closePath();
-        ctx.fill();
+      if (active) {
+        ctx.save();
+        ctx.translate(w * 0.5, h * 0.52);
+        ctx.fillStyle = boxer.auraColor;
+        for (let i = 0; i < 26; i++) {
+          const a = (i / 26) * Math.PI * 2 + 0.08;
+          ctx.beginPath();
+          ctx.moveTo(Math.cos(a) * 60, Math.sin(a) * 60);
+          ctx.lineTo(Math.cos(a - 0.04) * 200, Math.sin(a - 0.04) * 200);
+          ctx.lineTo(Math.cos(a + 0.04) * 200, Math.sin(a + 0.04) * 200);
+          ctx.closePath();
+          ctx.fill();
+        }
+        ctx.restore();
       }
-      ctx.restore();
 
       const rs = makeStaticRenderState(t, active);
       let callout = 'SWOOSH!';
@@ -202,7 +229,9 @@ export function HeroPreviewCanvas({
         rs.heroPoseT = punching ? sincePunch : 0;
       }
 
-      drawHeroBackView(ctx, w, h, 1.05, boxer, rs, true);
+      drawLit(ctx, 'preview', {rimLeft: 'rgba(255, 214, 140, 0.9)', rimRight: 'rgba(130, 176, 255, 0.8)', rim: 2.4}, (c) =>
+        drawHeroBackView(c, w, h, 1.05, boxer, rs, true),
+      );
 
       if (active) {
         ctx.save();
